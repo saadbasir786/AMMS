@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { EmployeeItem } from '../types'
 
 type ParticipantPickerProps = {
-  employees: EmployeeItem[]
+  employees: (EmployeeItem & { directorateName?: string })[]
   selectedIds: number[]
   onChange: (ids: number[]) => void
   disabled?: boolean
@@ -34,7 +34,7 @@ export function ParticipantPicker({
     const query = search.toLowerCase().trim()
     if (!query) return employees
     return employees.filter((employee) =>
-      [employee.full_name, employee.unit?.name, employee.position?.title, employee.employee_number]
+      [employee.full_name, employee.directorateName, employee.unit?.name, employee.position?.title, employee.employee_number]
         .filter(Boolean)
         .some((value) => value!.toLowerCase().includes(query))
     )
@@ -77,7 +77,7 @@ export function ParticipantPicker({
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <Users className="size-4 shrink-0 text-primary" />
               <span className={cn('truncate', selectedEmployees.length ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
-                {selectedEmployees.length ? `${selectedEmployees.length} اشتراک‌کننده انتخاب شده است` : employees.length ? placeholder : 'هیچ کارمندی برای این ریاست یافت نشد'}
+                {selectedEmployees.length ? `${selectedEmployees.length} اشتراک‌کننده انتخاب شده است` : employees.length ? placeholder : 'کارمندی برای انتخاب یافت نشد'}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
@@ -97,7 +97,9 @@ export function ParticipantPicker({
               <Badge key={employee.id} variant="secondary" className="gap-1.5 rounded-lg border border-primary/20 bg-primary/10 py-1 pe-2 ps-1 text-xs font-medium text-foreground">
                 <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-primary/20 text-[10px] font-bold text-primary">{employee.full_name.trim().slice(0, 1)}</span>
                 <span className="max-w-44 truncate">{employee.full_name}</span>
-                {employee.unit?.name && <span className="text-[10px] font-normal text-muted-foreground">({employee.unit.name})</span>}
+                {(employee.directorateName || employee.unit?.name) && (
+                  <span className="text-[10px] font-normal text-muted-foreground">({employee.directorateName || employee.unit?.name})</span>
+                )}
                 {!disabled && <button type="button" onClick={(event) => { event.stopPropagation(); onChange(selectedIds.filter((id) => id !== employee.id)) }} className="rounded p-0.5 text-muted-foreground transition-colors hover:bg-primary/20 hover:text-foreground" title="حذف"><X className="size-3" /></button>}
               </Badge>
             ))}
@@ -120,8 +122,20 @@ export function ParticipantPicker({
             <div className="max-h-60 space-y-0.5 overflow-y-auto pe-1">
               {filteredEmployees.map((employee) => {
                 const isSelected = selectedSet.has(employee.id)
+                const details = [
+                  employee.directorateName,
+                  employee.position?.title,
+                  employee.unit?.name !== employee.directorateName ? employee.unit?.name : undefined,
+                ].filter(Boolean).join(' · ')
                 return <button key={employee.id} type="button" onClick={() => toggleEmployee(employee.id)} className={cn('group flex w-full items-center justify-between gap-2.5 rounded-lg px-2.5 py-2 text-right text-xs transition-colors', isSelected ? 'bg-primary/10 font-bold text-primary' : 'text-foreground hover:bg-slate-100 dark:hover:bg-slate-800')}>
-                  <div className="flex min-w-0 flex-1 items-center gap-2.5"><span className={cn('flex size-4 shrink-0 items-center justify-center rounded border transition-colors', isSelected ? 'border-primary bg-primary text-white' : 'border-muted-foreground/40 group-hover:border-primary/60')}>{isSelected && <Check className="size-3 stroke-[3]" />}</span><span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[10px] font-bold text-muted-foreground dark:bg-slate-800">{employee.full_name.trim().slice(0, 1)}</span><span className="min-w-0"><span className="block truncate">{employee.full_name}</span>{(employee.position?.title || employee.unit?.name) && <span className="mt-0.5 block truncate text-[10px] font-normal text-muted-foreground">{employee.position?.title ? `${employee.position.title} · ` : ''}{employee.unit?.name || ''}</span>}</span></div>
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <span className={cn('flex size-4 shrink-0 items-center justify-center rounded border transition-colors', isSelected ? 'border-primary bg-primary text-white' : 'border-muted-foreground/40 group-hover:border-primary/60')}>{isSelected && <Check className="size-3 stroke-[3]" />}</span>
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[10px] font-bold text-muted-foreground dark:bg-slate-800">{employee.full_name.trim().slice(0, 1)}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate">{employee.full_name}</span>
+                      {details && <span title={details} className="mt-0.5 block truncate text-[10px] font-normal text-muted-foreground">{details}</span>}
+                    </span>
+                  </div>
                   {employee.employee_number && <Badge variant="outline" className="shrink-0 px-1.5 py-0 font-mono text-[10px] font-normal">{employee.employee_number}</Badge>}
                 </button>
               })}

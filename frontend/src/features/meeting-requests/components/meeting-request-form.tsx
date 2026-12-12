@@ -65,6 +65,7 @@ export function MeetingRequestForm({
 }: MeetingRequestFormProps) {
   const isInterDirectorate = mode === 'inter-directorate'
   const isMultiDirectorate = mode === 'multi-directorate' || mode === 'multi-high-authority'
+  const includesDestinationStaff = isInterDirectorate || mode === 'multi-directorate'
   const isHighAuthority =
     mode === 'high-authority' ||
     mode === 'multi-high-authority' ||
@@ -137,40 +138,46 @@ export function MeetingRequestForm({
     return units.filter(isFormalGovernanceUnit)
   }, [units])
 
-  // Compute eligible units for the selected requesting directorate
-  const allowedUnitIds = useMemo(() => {
-    const selected = Number(form.requesting_unit_id)
-    if (!selected) return new Set<number>()
-    const ids = new Set<number>([selected])
-    let changed = true
-    while (changed) {
-      changed = false
-      units.forEach((unit) => {
-        if (unit.parent_id && ids.has(Number(unit.parent_id)) && !ids.has(Number(unit.id))) {
-          ids.add(Number(unit.id))
-          changed = true
-        }
-      })
-    }
-    return ids
-  }, [units, form.requesting_unit_id])
+  const getEligibleEmployees = React.useCallback((
+    requester: MeetingFormValues['requesting_unit_id'],
+    target: MeetingFormValues['target_unit_id'],
+    targets: MeetingFormValues['target_unit_ids'],
+  ) => {
+    if (!requester) return []
+    const participatingIds = new Set([Number(requester)])
+    if (isInterDirectorate && target) participatingIds.add(Number(target))
+    if (mode === 'multi-directorate') targets?.forEach(id => participatingIds.add(Number(id)))
+    const names = new Map(units.filter(unit => participatingIds.has(unit.id)).map(unit => [unit.id, unit.name]))
+    return employees.flatMap(employee => {
+      // The directory supplies scope IDs from the employee's own unit up to the root.
+      const directorateId = employee.unit_scope_ids?.find(id => participatingIds.has(id))
+      if (directorateId === undefined) return []
+      return [{ ...employee, directorateName: includesDestinationStaff ? names.get(directorateId) : undefined }]
+    })
+  }, [employees, units, mode, isInterDirectorate, includesDestinationStaff])
 
-  // Filter employees belonging to the selected requesting directorate hierarchy
-  const eligibleEmployees = useMemo(() => {
-    if (!form.requesting_unit_id) return []
-    return employees.filter((emp) => allowedUnitIds.has(Number(emp.organizational_unit_id)))
-  }, [employees, allowedUnitIds, form.requesting_unit_id])
+  const eligibleEmployees = useMemo(
+    () => getEligibleEmployees(form.requesting_unit_id, form.target_unit_id, form.target_unit_ids),
+    [getEligibleEmployees, form.requesting_unit_id, form.target_unit_id, form.target_unit_ids],
+  )
 
   const handleFieldChange = (field: keyof MeetingFormValues, value: any) => {
     setForm((prev) => {
       const updated = { ...prev, [field]: value }
       if (field === 'requesting_unit_id') {
-        updated.participant_ids = []
+        if (!includesDestinationStaff) updated.participant_ids = []
+        if (isInterDirectorate && Number(updated.target_unit_id) === Number(value)) updated.target_unit_id = ''
         if (isMultiDirectorate) {
           updated.target_unit_ids = (updated.target_unit_ids || []).filter(
             (id) => Number(id) !== Number(value)
           )
         }
+      }
+      if (includesDestinationStaff && updated.participant_ids.length &&
+        (field === 'requesting_unit_id' || field === 'target_unit_id' || field === 'target_unit_ids')) {
+        const eligible = getEligibleEmployees(updated.requesting_unit_id, updated.target_unit_id, updated.target_unit_ids)
+        const eligibleIds = new Set(eligible.map(employee => employee.id))
+        updated.participant_ids = updated.participant_ids.filter(id => eligibleIds.has(id))
       }
       return updated
     })
@@ -530,7 +537,9 @@ export function MeetingRequestForm({
             <div>
               <h3 className="text-xs sm:text-sm font-bold text-foreground">اشتراک‌کنندگان پیشنهادی</h3>
               <p className="text-[11px] text-muted-foreground">
-                انتخاب اعضای مدنظر ریاست از میان کارمندان فعال
+                {includesDestinationStaff
+                  ? 'کارمندان فعال ریاست درخواست‌کننده و ریاست‌های مقصد انتخاب‌شده را پیشنهاد کنید.'
+                  : 'انتخاب اعضای مدنظر ریاست از میان کارمندان فعال'}
               </p>
             </div>
           </div>
@@ -541,8 +550,9 @@ export function MeetingRequestForm({
               employees={eligibleEmployees}
               selectedIds={form.participant_ids}
               onChange={(ids) => handleFieldChange('participant_ids', ids)}
-              placeholder="انتخاب یا جستجوی کارمندان ریاست..."
-              searchPlaceholder="جستجوی کارمند بر اساس نام، دیپارتمنت یا شماره کارمندی..."
+              placeholder={includesDestinationStaff ? 'انتخاب اشتراک‌کنندگان پیشنهادی...' : 'انتخاب یا جستجوی کارمندان ریاست...'}
+              searchPlaceholder={includesDestinationStaff ? 'جستجو با نام کارمند، ریاست یا شمارهٔ کارمندی...' : 'جستجوی کارمند بر اساس نام، دیپارتمنت یا شماره کارمندی...'}
+              emptyMessage={includesDestinationStaff ? 'کارمندی با این مشخصات در ریاست‌های انتخاب‌شده یافت نشد.' : undefined}
             />
           ) : (
             <div className="p-6 text-center text-xs text-muted-foreground border border-dashed rounded-xl space-y-1">
