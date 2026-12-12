@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { cn, formatPersianDate } from '@/lib/utils'
+import { purposeLabels as defaultPurposeLabels } from '@/app/config/labels'
+import { meetingTypeLabel } from '../lib/create-request-options'
 import type { RequestRowItem, PaginationMeta } from '../types'
 
 type RequestsTableProps = {
@@ -116,7 +118,7 @@ export function RequestsTable({
   mode = 'all',
   statusLabels,
   priorityLabels,
-  purposeLabels,
+  purposeLabels = defaultPurposeLabels,
   emptyText = 'درخواستی با این مشخصات یافت نشد.',
   pagination,
   onPageChange,
@@ -144,6 +146,7 @@ export function RequestsTable({
                 row.status || ''
               )
               const purposeText = row.purpose ? purposeLabels?.[row.purpose] || row.purpose : null
+              const typeLabel = meetingTypeLabel(row.flow_type)
 
               return (
                 <TableRow
@@ -165,10 +168,11 @@ export function RequestsTable({
                     >
                       {row.subject || 'بدون موضوع'}
                     </a>
-                    {purposeText && (
-                      <span className="text-[11px] text-muted-foreground block mt-0.5">
-                        هدف: {purposeText}
-                      </span>
+                    {(typeLabel || purposeText) && (
+                      <div className="mt-0.5 flex flex-col gap-0.5 whitespace-normal text-[11px] text-muted-foreground">
+                        {typeLabel && <span>{typeLabel}</span>}
+                        {purposeText && <span>هدف: {purposeText}</span>}
+                      </div>
                     )}
                   </TableCell>
 

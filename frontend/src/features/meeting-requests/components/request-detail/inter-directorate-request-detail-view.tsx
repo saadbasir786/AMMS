@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog } from '@/components/amms/confirm-dialog'
 import { DetailSummaryCard } from '@/components/amms/detail-summary-card'
+import { requestReference } from '../../lib/create-request-options'
 import { WorkflowTimeline } from '@/components/amms/workflow-timeline'
 import { meetingActionLabel } from '@/app/config/labels'
 
@@ -108,7 +109,7 @@ export function InterDirectorateRequestDetailView({
   return <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
     <section className="space-y-6">
       <DetailSummaryCard
-        eyebrow="مشخصات درخواست بین‌ریاستی"
+        eyebrow={requestReference(request)}
         title={request.subject}
         icon={<Building2 className="size-5" />}
         items={summaryItems}

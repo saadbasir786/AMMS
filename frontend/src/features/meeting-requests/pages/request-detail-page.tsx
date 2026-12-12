@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { api, apiData } from '@/lib/api-client'
 import { RequestDetailSummary } from '../components/request-detail-summary'
+import { requestReference } from '../lib/create-request-options'
 import { RequestParticipantsCard } from '../components/request-participants-card'
 import { RequestActionsCard } from '../components/request-actions-card'
 import { RequestTimelineCard } from '../components/request-timeline-card'
@@ -326,7 +327,7 @@ export function RequestDetailPage({
     <div className="space-y-6" dir="rtl">
       {/* Header */}
       <PageHeader
-        eyebrow={request?.request_number || undefined}
+        eyebrow={requestReference(request)}
         title={request?.subject || 'درخواست جلسه'}
         description={
           request
