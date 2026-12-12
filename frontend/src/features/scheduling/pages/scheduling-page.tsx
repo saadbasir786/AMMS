@@ -9,6 +9,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { api, apiData } from '@/lib/api-client'
 import { fetchAllPages } from '@/lib/fetch-all-pages'
 import { SchedulingStageBar } from '../components/scheduling-stage-bar'
+import { requestReference } from '@/features/meeting-requests/lib/create-request-options'
 import { ScheduleFormCard } from '../components/schedule-form-card'
 import { BilateralParticipantsCard } from '../components/bilateral-participants-card'
 import { fetchMeetingRequestActionCapabilities, type BilateralSchedulingCapabilities, type BilateralSide } from '@/features/meeting-requests/lib/request-capabilities'
@@ -388,11 +389,11 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
     <div className="space-y-6" dir="rtl">
       {/* Header */}
       <PageHeader
-        eyebrow={request?.request_number || undefined}
+        eyebrow={request ? requestReference(request) : undefined}
         title={isConfirmed ? 'بازبینی و صدور جلسه رسمی' : 'تنظیم و نهایی‌سازی زمان‌بندی جلسه'}
         description={
           request
-            ? `${request.request_number || 'پیش‌نویس'} • ${request.subject}`
+            ? request.subject
             : 'مدیریت زمان، مکان، مذاکره پیشنهادها و اشتراک‌کنندگان جلسه'
         }
         action={
@@ -411,7 +412,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
       />
 
       {/* Stage Bar */}
-      {request && <SchedulingStageBar status={request.status} />}
+      {request && <SchedulingStageBar status={request.status} participatingDirectorates={isBilateral || request.flow_type === 'MULTI_DIRECTORATE'} />}
 
       {/* Loading Skeleton */}
       {loading && (

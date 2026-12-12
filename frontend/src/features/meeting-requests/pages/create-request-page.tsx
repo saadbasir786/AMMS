@@ -176,7 +176,9 @@ export function CreateRequestPage({
         }
       />
 
-      {mode === 'internal' && <SchedulingStageBar status="DRAFT" />}
+      {['internal', 'inter-directorate', 'multi-directorate'].includes(mode) && (
+        <SchedulingStageBar status="DRAFT" participatingDirectorates={mode !== 'internal'} />
+      )}
 
       {/* Grid: Form on the Right / Main, Guide Card on the Left */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">

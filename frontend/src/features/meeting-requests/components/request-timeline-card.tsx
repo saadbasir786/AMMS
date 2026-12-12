@@ -25,7 +25,7 @@ type RequestTimelineCardProps = {
 
 export function RequestTimelineCard({ actions = [] }: RequestTimelineCardProps) {
   return (
-    <Card className="border border-border/70 shadow-xs" dir="rtl">
+    <Card className="rounded-2xl border border-border/70 shadow-xs" dir="rtl">
       <CardHeader className="p-4 sm:p-5 border-b border-border/60 flex flex-row items-start justify-between gap-4">
         <div className="space-y-1">
           <h3 className="text-sm font-bold text-foreground">

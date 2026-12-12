@@ -11,7 +11,7 @@ export function RequestParticipantsCard({
   participants = [],
 }: RequestParticipantsCardProps) {
   return (
-    <Card className="border border-border/70 shadow-xs" dir="rtl">
+    <Card className="rounded-2xl border border-border/70 shadow-xs" dir="rtl">
       <CardHeader className="p-4 sm:p-5 border-b border-border/60">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -44,7 +44,7 @@ export function RequestParticipantsCard({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {participants.map((p: any) => {
               const fullName = p.employee?.full_name || 'کارمند'
-              const unitName = p.employee?.unit?.name || 'واحد سازمانی'
+              const unitName = p.unit?.name || p.employee?.unit?.name || 'واحد سازمانی'
               const positionTitle = p.employee?.position?.title
               const initial = fullName.charAt(0)
               const isFinal = p.participant_type === 'FINAL'

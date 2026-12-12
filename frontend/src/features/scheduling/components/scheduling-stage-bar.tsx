@@ -4,13 +4,19 @@ import { cn } from '@/lib/utils'
 
 type SchedulingStageBarProps = {
   status: string
+  participatingDirectorates?: boolean
 }
 
-export function SchedulingStageBar({ status }: SchedulingStageBarProps) {
-  const stageOneActive = ['DRAFT', 'PENDING_INTERNAL_APPROVAL', 'RETURNED_FOR_REVISION'].includes(status)
-  const stageOneDone = ['APPROVED', 'SCHEDULING', 'SCHEDULE_CONFIRMED', 'CONVERTED_TO_MEETING'].includes(status)
-  const stageTwoActive = ['APPROVED', 'SCHEDULING'].includes(status)
+export function SchedulingStageBar({ status, participatingDirectorates = false }: SchedulingStageBarProps) {
+  const stageOneActive = [
+    'DRAFT', 'PENDING_INTERNAL_APPROVAL', 'RETURNED_FOR_REVISION', 'PENDING_REQUESTER_APPROVAL',
+    'RETURNED_TO_REQUESTER', 'REQUESTER_APPROVED', 'SUBMITTED_TO_TARGET', 'SUBMITTED_TO_TARGETS',
+    'UNDER_TARGET_REVIEW', 'UNDER_MULTI_TARGET_REVIEW', 'RETURNED_BY_TARGET', 'RESUBMITTED_TO_TARGET',
+    'TARGET_APPROVED', 'TARGET_ACTION_REQUIRED',
+  ].includes(status)
+  const stageTwoActive = ['APPROVED', 'BILATERAL_APPROVED', 'MULTILATERAL_APPROVED', 'SCHEDULING'].includes(status)
   const stageTwoDone = ['SCHEDULE_CONFIRMED', 'CONVERTED_TO_MEETING'].includes(status)
+  const stageOneDone = stageTwoActive || stageTwoDone
   const stageThreeActive = status === 'SCHEDULE_CONFIRMED'
   const stageThreeDone = status === 'CONVERTED_TO_MEETING'
 
@@ -18,13 +24,13 @@ export function SchedulingStageBar({ status }: SchedulingStageBarProps) {
     {
       step: 1,
       title: 'درخواست و تأیید',
-      desc: 'ثبت درخواست، بررسی و تأیید ریاست',
+      desc: participatingDirectorates ? 'بررسی و تأیید ریاست‌های اشتراک‌کننده' : 'ثبت درخواست، بررسی و تأیید ریاست',
       status: stageOneActive ? ('active' as const) : stageOneDone ? ('done' as const) : ('pending' as const),
     },
     {
       step: 2,
       title: 'تنظیم زمان‌بندی رسمی',
-      desc: 'تاریخ، زمان، محل و رئیس جلسه',
+      desc: participatingDirectorates ? 'هماهنگی اشتراک‌کنندگان، زمان و محل' : 'تاریخ، زمان، محل و رئیس جلسه',
       status: stageTwoActive ? ('active' as const) : stageTwoDone ? ('done' as const) : ('pending' as const),
     },
     {
@@ -40,6 +46,7 @@ export function SchedulingStageBar({ status }: SchedulingStageBarProps) {
       {stages.map((st) => (
         <div
           key={st.step}
+          aria-current={st.status === 'active' ? 'step' : undefined}
           className={cn(
             'flex items-center gap-3 p-3.5 rounded-2xl border transition-all',
             st.status === 'active'

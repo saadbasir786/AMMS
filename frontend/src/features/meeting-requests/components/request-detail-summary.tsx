@@ -28,6 +28,7 @@ export function RequestDetailSummary({
 }: RequestDetailSummaryProps) {
   const priority = request.priority || 'NORMAL'
   const tripleDate = getTripleDateSummary(request.preferred_date)
+  const targets = (request.units || []).filter((row: { role: string }) => row.role === 'TARGET')
 
   const priorityColor =
     priority === 'URGENT'
@@ -37,7 +38,7 @@ export function RequestDetailSummary({
       : 'text-slate-600 bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
 
   return (
-    <Card className="border border-border/70 shadow-xs" dir="rtl">
+    <Card className="rounded-2xl border border-border/70 shadow-xs" dir="rtl">
       <CardHeader className="p-4 sm:p-5 border-b border-border/60">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
@@ -92,6 +93,20 @@ export function RequestDetailSummary({
             </div>
           </div>
 
+          {targets.length > 0 && (
+            <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50 flex items-start gap-2.5">
+              <Building2 className="size-4 text-primary shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <span className="text-[10px] text-muted-foreground block">
+                  {targets.length === 1 ? 'ریاست مقصد' : `ریاست‌های مقصد (${targets.length})`}
+                </span>
+                <strong className="font-bold text-foreground">
+                  {targets.map((row: { unit?: { name?: string } }) => row.unit?.name || '—').join('، ')}
+                </strong>
+              </div>
+            </div>
+          )}
+
           {/* Purpose */}
           <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50 flex items-start gap-2.5">
             <Tag className="size-4 text-primary shrink-0 mt-0.5" />
@@ -130,7 +145,7 @@ export function RequestDetailSummary({
                     )}
                   </>
                 ) : (
-                  'تعیین نشده'
+                  request.preferred_start_time?.slice(0, 5) || 'تعیین نشده'
                 )}
               </strong>
             </div>

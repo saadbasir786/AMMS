@@ -19,6 +19,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { cn, formatPersianDate } from '@/lib/utils'
 import { purposeLabels as defaultPurposeLabels } from '@/app/config/labels'
+import { RequestStatusBadge } from './request-status-badge'
 import { meetingTypeLabel } from '../lib/create-request-options'
 import type { RequestRowItem, PaginationMeta } from '../types'
 
@@ -56,50 +57,6 @@ function getPriorityBadge(value?: string | null, labels?: Record<string, string>
   return (
     <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 dark:bg-slate-800/70 dark:text-slate-300 border border-slate-200 dark:border-slate-700/60">
       <span className="size-1.5 rounded-full bg-slate-400 shrink-0" />
-      {label}
-    </span>
-  )
-}
-
-function getStatusBadge(status?: string | null, statusLabels?: Record<string, string>) {
-  const s = String(status || '').toUpperCase()
-  const label = (statusLabels && statusLabels[s]) || s || 'نامشخص'
-
-  if (/REJECTED|CANCELLED/.test(s)) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200 dark:border-rose-900/50">
-        <span className="size-1.5 rounded-full bg-rose-500 shrink-0" />
-        {label}
-      </span>
-    )
-  }
-  if (/RETURNED|ACTION_REQUIRED|CLARIFICATION_REQUIRED/.test(s)) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-900/50">
-        <span className="size-1.5 rounded-full bg-amber-500 shrink-0" />
-        {label}
-      </span>
-    )
-  }
-  if (/APPROVED|ACKNOWLEDGED|ISSUED|CONFIRMED|COMPLETED|HELD|SCHEDULE_CONFIRMED|CONVERTED_TO_MEETING/.test(s)) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/50">
-        <span className="size-1.5 rounded-full bg-emerald-500 shrink-0" />
-        {label}
-      </span>
-    )
-  }
-  if (/SCHEDULING/.test(s)) {
-    return (
-      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-teal-50 text-teal-800 dark:bg-teal-950/40 dark:text-teal-300 border border-teal-200 dark:border-teal-900/50">
-        <span className="size-1.5 rounded-full bg-teal-500 shrink-0" />
-        {label}
-      </span>
-    )
-  }
-  return (
-    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300 border border-sky-200 dark:border-sky-900/50">
-      <span className="size-1.5 rounded-full bg-sky-500 animate-pulse shrink-0" />
       {label}
     </span>
   )
@@ -202,7 +159,7 @@ export function RequestsTable({
 
                   {/* Status */}
                   <TableCell className="py-3">
-                    {getStatusBadge(row.status, statusLabels)}
+                    <RequestStatusBadge status={row.status} label={statusLabels[row.status || '']} />
                   </TableCell>
 
                   {/* Date */}

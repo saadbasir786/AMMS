@@ -1,42 +1,18 @@
 import React, { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import {
-  ArrowRight,
-  RotateCw,
-  AlertCircle,
-  FilePlus2,
-  CalendarDays,
-  ShieldAlert,
-  Loader2
-} from 'lucide-react'
-import { PageHeader } from '@/components/amms/page-header'
+import { AlertCircle, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { api, apiData } from '@/lib/api-client'
-import { RequestDetailSummary } from '../components/request-detail-summary'
-import { requestReference } from '../lib/create-request-options'
+import { RequestDetailLayout } from '../components/request-detail-layout'
 import { RequestParticipantsCard } from '../components/request-participants-card'
 import { RequestActionsCard } from '../components/request-actions-card'
-import { RequestTimelineCard } from '../components/request-timeline-card'
 import { fetchMeetingRequestActionCapabilities, type MeetingRequestActionCapabilities } from '../lib/request-capabilities'
 import { InterDirectorateRequestDetailView } from '../components/request-detail/inter-directorate-request-detail-view'
 import { MultiDirectorateRequestDetailView } from '../components/request-detail/multi-directorate-request-detail-view'
 import { DirectorateHighAuthorityRequestDetailView } from '../components/request-detail/directorate-high-authority-request-detail-view'
 import { MultiDirectorateHighAuthorityRequestDetailView } from '../components/request-detail/multi-directorate-high-authority-request-detail-view'
 import { HighAuthorityInitiatedRequestDetailView } from '../components/request-detail/high-authority-initiated-request-detail-view'
-import { SchedulingStageBar } from '@/features/scheduling/components/scheduling-stage-bar'
-
-const STATUS_LABELS: Record<string, { label: string; variant: 'default' | 'outline' | 'destructive' | 'secondary' }> = {
-  DRAFT: { label: 'پیش‌نویس', variant: 'outline' },
-  PENDING_INTERNAL_APPROVAL: { label: 'در انتظار تأیید داخلی', variant: 'secondary' },
-  RETURNED_FOR_REVISION: { label: 'برگشت جهت اصلاح', variant: 'destructive' },
-  APPROVED: { label: 'تأیید شده', variant: 'default' },
-  REJECTED: { label: 'رد شده', variant: 'destructive' },
-  SCHEDULING: { label: 'در حال زمان‌بندی', variant: 'secondary' },
-  SCHEDULE_CONFIRMED: { label: 'زمان‌بندی نهایی', variant: 'default' },
-  CONVERTED_TO_MEETING: { label: 'تبدیل به جلسه', variant: 'default' },
-}
 
 function hasRole(user: any, role: string, unitId?: number) {
   return !!user?.roles?.some(
@@ -115,10 +91,6 @@ export function RequestDetailPage({
     }
     await loadData()
   }
-
-  const statusInfo = request?.status
-    ? STATUS_LABELS[request.status] || { label: request.status, variant: 'outline' }
-    : null
 
   if (loading) {
     return (
@@ -213,8 +185,6 @@ export function RequestDetailPage({
         canEnterScheduling={canEnterScheduling}
         purposeLabels={purposeLabels}
         priorityLabels={priorityLabels}
-        statusLabels={{}}
-        reviewLabels={{}}
         onAction={handleAction}
       />
     )
@@ -328,82 +298,33 @@ export function RequestDetailPage({
     )
   }
 
-  // Standard Internal Request View
   return (
-    <div className="space-y-6" dir="rtl">
-      {/* Header */}
-      <PageHeader
-        eyebrow={requestReference(request)}
-        title={request?.subject || 'درخواست جلسه'}
-        description={
-          request
-            ? `${request.requesting_unit?.name || 'واحد نامشخص'} • ${
-                purposeLabels[request.purpose] || request.purpose || ''
-              }`
-            : 'مشاهده و پیگیری گردش کار درخواست جلسه'
-        }
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            {statusInfo && (
-              <Badge variant={statusInfo.variant} className="text-xs px-2.5 py-1">
-                {statusInfo.label}
-              </Badge>
-            )}
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/meeting-requests')}
-              className="text-xs font-semibold rounded-xl gap-1.5"
-            >
-              <ArrowRight className="size-3.5" />
-              <span>بازگشت به فهرست</span>
-            </Button>
-          </div>
-        }
-      />
-
-      {request.flow_type === 'INTERNAL_DIRECTORATE' && (
-        <SchedulingStageBar status={request.status} />
-      )}
-
-      {/* Loaded Content */}
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        {/* Main Column */}
-        <section className="space-y-6">
-          <RequestDetailSummary
-            request={request}
-            purposeLabels={purposeLabels}
-            priorityLabels={priorityLabels}
-          />
-
-          <RequestParticipantsCard participants={request.participants} />
-        </section>
-
-        {/* Sidebar Column */}
-        <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
-          <RequestActionsCard
-            request={request}
-            capabilities={capabilities || {
-              edit: false,
-              resubmit: false,
-              submit: false,
-              approve: false,
-              approve_with_delegation: false,
-              return_for_revision: false,
-              reject: false,
-              start_scheduling: false,
-              open_scheduling: false,
-              finalize: false,
-            }}
-            onAction={handleAction}
-            onEdit={() => navigate(`/meeting-requests/${request.id}/edit`)}
-            onScheduling={() => navigate(`/meeting-requests/${request.id}/scheduling`)}
-          />
-
-          <RequestTimelineCard actions={request.actions} />
-        </aside>
-      </div>
-    </div>
+    <RequestDetailLayout
+      request={request}
+      purposeLabels={purposeLabels}
+      priorityLabels={priorityLabels}
+      actions={
+        <RequestActionsCard
+          request={request}
+          capabilities={capabilities || {
+            edit: false,
+            resubmit: false,
+            submit: false,
+            approve: false,
+            approve_with_delegation: false,
+            return_for_revision: false,
+            reject: false,
+            start_scheduling: false,
+            open_scheduling: false,
+            finalize: false,
+          }}
+          onAction={handleAction}
+          onEdit={() => navigate(`/meeting-requests/${request.id}/edit`)}
+          onScheduling={() => navigate(`/meeting-requests/${request.id}/scheduling`)}
+        />
+      }
+    >
+      <RequestParticipantsCard participants={request.participants} />
+    </RequestDetailLayout>
   )
 }

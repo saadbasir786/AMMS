@@ -20,6 +20,7 @@ import { fetchAllPages } from '@/lib/fetch-all-pages'
 import { RequestActionsPanel } from '../components/request-actions-panel'
 import { RequestReturnNotice } from '../components/request-return-notice'
 import { interDirectorateReturn } from '../lib/inter-directorate-return'
+import { requestReference } from '../lib/create-request-options'
 import { fetchMeetingRequestActionCapabilities } from '../lib/request-capabilities'
 import { ProposedLocationField, type ActiveVenueOption } from '../components/proposed-location-field'
 import { SchedulingStageBar } from '@/features/scheduling/components/scheduling-stage-bar'
@@ -234,7 +235,7 @@ export function EditRequestPage({
     <div className="space-y-6" dir="rtl">
       {/* Header */}
       <PageHeader
-        eyebrow={request?.request_number || undefined}
+        eyebrow={request ? requestReference(request) : undefined}
         title="ویرایش و اصلاح درخواست جلسه"
         description="اصلاح مشخصات اداری، زمان پیشنهادی، محل برگزاری و فهرست اعضای نامزدشده"
         action={
@@ -250,8 +251,8 @@ export function EditRequestPage({
         }
       />
 
-      {request?.flow_type === 'INTERNAL_DIRECTORATE' && (
-        <SchedulingStageBar status={request.status} />
+      {(request?.flow_type === 'INTERNAL_DIRECTORATE' || isInterDirectorate) && (
+        <SchedulingStageBar status={request.status} participatingDirectorates={isInterDirectorate} />
       )}
 
       {/* Error Alert */}

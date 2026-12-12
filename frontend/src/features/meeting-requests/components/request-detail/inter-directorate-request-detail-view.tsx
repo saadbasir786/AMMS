@@ -1,16 +1,15 @@
-import { useState } from "react"
-import { Building2, CalendarDays, Users } from 'lucide-react'
+import { useState } from 'react'
+import { CalendarDays, Users } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Textarea } from '@/components/ui/textarea'
+import { RequestDetailLayout } from '../request-detail-layout'
+import { RequestParticipantsCard } from '../request-participants-card'
 import { ConfirmDialog } from '@/components/amms/confirm-dialog'
-import { DetailSummaryCard } from '@/components/amms/detail-summary-card'
-import { requestReference } from '../../lib/create-request-options'
-import { WorkflowTimeline } from '@/components/amms/workflow-timeline'
-import { meetingActionLabel, statusLabels } from '@/app/config/labels'
 import { RequestActionsPanel, RequestDraftActions } from '../request-actions-panel'
+import { formatSolarDate } from '@/lib/calendar-utils'
 import { RequestReturnNotice } from '../request-return-notice'
 import { interDirectorateReturn } from '../../lib/inter-directorate-return'
 
@@ -66,25 +65,6 @@ export function InterDirectorateRequestDetailView({
       setBusyAction(null)
     }
   }
-
-  const summaryItems = [
-    { label: 'وضعیت درخواست', value: statusLabels[request.status] || '—' },
-    { label: 'ریاست درخواست‌کننده', value: requester?.unit?.name || request.requesting_unit?.name || '—' },
-    { label: 'ریاست مقصد', value: target?.unit?.name || '—' },
-    { label: 'هدف جلسه', value: purposeLabels[request.purpose] || request.purpose || '—' },
-    { label: 'اولویت', value: priorityLabels[request.priority] || request.priority || '—' },
-    { label: 'تأیید درخواست‌کننده', value: request.requester_approved_at ? 'تأیید شده' : 'در انتظار' },
-    { label: 'تأیید مقصد', value: request.target_approved_at ? 'تأیید شده' : 'در انتظار' },
-    { label: 'زمان پیشنهادی', value: `${request.preferred_date ? new Date(request.preferred_date).toLocaleDateString('fa-AF') : 'تعیین نشده'} ${request.preferred_start_time?.slice?.(0, 5) || ''}`.trim() },
-    { label: 'محل پیشنهادی', value: request.proposed_location || 'تعیین نشده' },
-  ]
-
-  const timelineItems = (request.actions || []).map((action: any) => ({
-    id: action.id,
-    title: meetingActionLabel(action.action),
-    meta: `${action.actor?.name || 'سیستم'} · ${new Date(action.created_at).toLocaleString('fa-AF')}`,
-    comment: action.comment,
-  }))
 
   const renderActionButtons = () => {
     if (request.status === 'DRAFT') {
@@ -146,73 +126,72 @@ export function InterDirectorateRequestDetailView({
     return null
   }
 
-  return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]" dir="rtl">
-    <section className="space-y-6">
-      <DetailSummaryCard
-        eyebrow={requestReference(request)}
-        title={request.subject}
-        icon={<Building2 className="size-5" />}
-        items={summaryItems}
-        description={request.description || undefined}
-      />
-
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4 border-b">
-          <div className="space-y-1"><p className="text-xs text-muted-foreground">اشتراک‌کنندگان نهایی</p><CardTitle className="text-base">مالکیت اشتراک‌کنندگان</CardTitle></div>
-          <Users className="size-5 text-muted-foreground" />
-        </CardHeader>
-        <CardContent className="grid gap-4 pt-5 md:grid-cols-2">
-          {[requester, target].map((unit: any, index: number) => {
-            const title = unit?.unit?.name || (index === 0 ? 'ریاست درخواست‌کننده' : 'ریاست مقصد')
-            const people = nominations.filter((n: any) => Number(n.nominated_by_unit_id) === Number(unit?.organizational_unit_id))
-            return <div key={`${unit?.organizational_unit_id || index}`} className="rounded-xl border p-4">
-              <strong className="text-sm">{title}</strong>
-              <div className="mt-3 space-y-2">
-                {people.length ? people.map((n: any) => <div key={n.id} className="flex items-center justify-between gap-3 rounded-lg bg-muted/30 p-2.5">
-                  <div><strong className="block text-sm">{n.employee?.full_name || '—'}</strong><span className="text-xs text-muted-foreground">{n.nomination_status === 'CONFIRMED' ? 'تأیید و قفل شده' : 'نامزدشده'}</span></div>
-                  <Badge variant="outline">{n.nomination_status === 'CONFIRMED' ? 'تأیید' : 'نامزد'}</Badge>
-                </div>) : <p className="text-sm text-muted-foreground">اشتراک‌کنندهٔ نهایی ثبت نشده است.</p>}
+  return (
+    <>
+      <RequestDetailLayout
+        request={request}
+        purposeLabels={purposeLabels}
+        priorityLabels={priorityLabels}
+        actions={
+          <RequestActionsPanel>
+            {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+            {renderActionButtons()}
+            {request.meeting ? <Button asChild variant="outline" className="w-full"><a href={`/meetings/${request.meeting.id}`}>مشاهدهٔ جلسهٔ رسمی</a></Button> : null}
+          </RequestActionsPanel>
+        }
+      >
+        <RequestParticipantsCard participants={request.participants?.filter((p: any) => p.participant_type === 'PROPOSED')} />
+        <Card className="rounded-2xl border border-border/70 shadow-xs">
+          <CardHeader className="flex flex-row items-start justify-between gap-4 border-b border-border/60 p-4 sm:p-5">
+            <CardTitle className="text-sm">اشتراک‌کنندگان نهایی به تفکیک ریاست</CardTitle>
+            <Users className="size-5 text-muted-foreground" />
+          </CardHeader>
+          <CardContent className="grid gap-4 p-4 sm:p-5 md:grid-cols-2">
+            {[requester, target].map((unit: any, index: number) => {
+              const title = unit?.unit?.name || (index === 0 ? 'ریاست درخواست‌کننده' : 'ریاست مقصد')
+              const people = nominations.filter((n: any) => Number(n.nominated_by_unit_id) === Number(unit?.organizational_unit_id))
+              return <div key={`${unit?.organizational_unit_id || index}`} className="rounded-xl border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong className="text-sm">{title}</strong>
+                  <Badge variant="outline">{(index === 0 ? request.requester_approved_at : request.target_approved_at) ? 'درخواست تأیید شده' : 'تأیید درخواست ثبت نشده'}</Badge>
+                </div>
+                <div className="mt-3 space-y-2">
+                  {people.length ? people.map((n: any) => <div key={n.id} className="flex items-center justify-between gap-3 rounded-lg bg-muted/30 p-2.5">
+                    <div><strong className="block text-sm">{n.employee?.full_name || '—'}</strong><span className="text-xs text-muted-foreground">{n.nomination_status === 'CONFIRMED' ? 'تأیید و قفل شده' : 'نامزدشده'}</span></div>
+                    <Badge variant="outline">{n.nomination_status === 'CONFIRMED' ? 'تأیید' : 'نامزد'}</Badge>
+                  </div>) : <p className="text-sm text-muted-foreground">اشتراک‌کنندهٔ نهایی ثبت نشده است.</p>}
+                </div>
               </div>
-            </div>
-          })}
-        </CardContent>
-      </Card>
+            })}
+          </CardContent>
+        </Card>
 
-      {(request.schedule_proposals || []).length > 0 ? <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4 border-b">
-          <div className="space-y-1"><p className="text-xs text-muted-foreground">مذاکرهٔ زمان‌بندی</p><CardTitle className="text-base">تاریخچهٔ پیشنهادها</CardTitle></div>
-          <CalendarDays className="size-5 text-muted-foreground" />
-        </CardHeader>
-        <CardContent className="space-y-3 pt-5">
-          {request.schedule_proposals.map((proposal: any) => <div key={proposal.id} className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
-            <div><strong className="block text-sm">{proposal.proposed_by_unit?.name || 'ریاست'}</strong><span className="text-xs text-muted-foreground">{new Date(proposal.meeting_date).toLocaleDateString('fa-AF')} · {String(proposal.start_time).slice(0,5)} تا {String(proposal.end_time).slice(0,5)} · {proposal.location}</span></div>
-            <Badge variant={proposal.status === 'ACCEPTED' ? 'default' : 'outline'}>{proposal.status === 'ACCEPTED' ? 'پذیرفته‌شده' : proposal.status === 'SUPERSEDED' ? 'منسوخ' : proposal.status === 'COUNTER_PROPOSED' ? 'پیشنهاد متقابل' : 'پیشنهاد'}</Badge>
-          </div>)}
-        </CardContent>
-      </Card> : null}
-    </section>
-
-    <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
-      <RequestActionsPanel>
-        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-        {renderActionButtons()}
-        {request.meeting ? <Button asChild variant="outline" className="w-full"><a href={`/meetings/${request.meeting.id}`}>مشاهدهٔ جلسهٔ رسمی</a></Button> : null}
-      </RequestActionsPanel>
-      <WorkflowTimeline title="خط زمانی دوطرفه" items={timelineItems} />
-    </aside>
-
-    <ConfirmDialog
-      open={!!confirmAction}
-      onOpenChange={(open) => { if (!open) setConfirmAction(null) }}
-      title={`${confirmAction?.label || 'عملیات'} انجام شود؟`}
-      description="این اقدام در تاریخچهٔ درخواست ثبت می‌شود و وضعیت گردش کار را تغییر می‌دهد."
-      confirmLabel={confirmAction?.label || 'تأیید'}
-      variant={confirmAction?.destructive ? 'destructive' : 'default'}
-      onConfirm={async () => {
-        if (!confirmAction) return
-        const current = confirmAction
-        return run(current.url, current.body)
-      }}
-    />
-  </div>
+        {(request.schedule_proposals || []).length > 0 ? <Card className="rounded-2xl border border-border/70 shadow-xs">
+          <CardHeader className="flex flex-row items-start justify-between gap-4 border-b border-border/60 p-4 sm:p-5">
+            <div className="space-y-1"><p className="text-xs text-muted-foreground">مذاکرهٔ زمان‌بندی</p><CardTitle className="text-base">تاریخچهٔ پیشنهادها</CardTitle></div>
+            <CalendarDays className="size-5 text-muted-foreground" />
+          </CardHeader>
+          <CardContent className="space-y-3 p-4 sm:p-5">
+            {request.schedule_proposals.map((proposal: any) => <div key={proposal.id} className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div><strong className="block text-sm">{proposal.proposed_by_unit?.name || 'ریاست'}</strong><span className="text-xs text-muted-foreground">{formatSolarDate(proposal.meeting_date)} · {String(proposal.start_time).slice(0,5)} تا {String(proposal.end_time).slice(0,5)} · {proposal.location}</span></div>
+              <Badge variant={proposal.status === 'ACCEPTED' ? 'default' : 'outline'}>{proposal.status === 'ACCEPTED' ? 'پذیرفته‌شده' : proposal.status === 'SUPERSEDED' ? 'منسوخ' : proposal.status === 'COUNTER_PROPOSED' ? 'پیشنهاد متقابل' : 'پیشنهاد'}</Badge>
+            </div>)}
+          </CardContent>
+        </Card> : null}
+      </RequestDetailLayout>
+      <ConfirmDialog
+        open={!!confirmAction}
+        onOpenChange={(open) => { if (!open) setConfirmAction(null) }}
+        title={`${confirmAction?.label || 'عملیات'} انجام شود؟`}
+        description="این اقدام در تاریخچهٔ درخواست ثبت می‌شود و وضعیت گردش کار را تغییر می‌دهد."
+        confirmLabel={confirmAction?.label || 'تأیید'}
+        variant={confirmAction?.destructive ? 'destructive' : 'default'}
+        onConfirm={async () => {
+          if (!confirmAction) return
+          const current = confirmAction
+          return run(current.url, current.body)
+        }}
+      />
+    </>
+  )
 }
