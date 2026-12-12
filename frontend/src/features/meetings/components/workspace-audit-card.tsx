@@ -23,6 +23,13 @@ type ParticipantAuditOperation = {
   new_employee?: ParticipantAuditEmployee | null
 }
 
+const exceptionCaseLabels: Record<string, string> = {
+  POSTPONEMENT: 'تعویق جلسه',
+  CANCELLATION: 'لغو جلسه',
+  REOPENING: 'بازگشایی جلسه',
+  RESUMPTION: 'فعال‌سازی مجدد جلسه',
+}
+
 function participantName(value: unknown): string {
   const employee = value && typeof value === 'object' ? value as ParticipantAuditEmployee : null
   if (employee?.full_name) return employee.full_name
@@ -71,6 +78,11 @@ function auditDetails(metadata: Record<string, unknown> | null | undefined): str
   if (metadata.proposed_schedule) {
     const summary = scheduleSummary(metadata.proposed_schedule)
     if (summary) details.push(`زمان پیشنهادی: ${summary}`)
+  }
+  if (metadata.exception_case_id !== undefined) {
+    const caseType = String(metadata.exception_case_type || metadata.case_type || '')
+    const caseLabel = exceptionCaseLabels[caseType] || 'پرونده استثنایی'
+    details.push(`پروندهٔ #${metadata.exception_case_id} • ${caseLabel}`)
   }
   details.push(...participantChangeDetails(metadata))
   return details

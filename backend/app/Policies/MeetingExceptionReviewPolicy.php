@@ -25,4 +25,9 @@ class MeetingExceptionReviewPolicy
     {
         return app(MeetingExceptionGovernanceResolver::class)->mayApprove($review, $user);
     }
+
+    public function reject(User $user, MeetingExceptionReview $review): bool
+    {
+        return app(MeetingExceptionGovernanceResolver::class)->mayRejectReview($review, $user);
+    }
 }

@@ -85,6 +85,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/meeting-exception-reviews/{review}/acknowledge', [MeetingExceptionController::class, 'acknowledge']);
     Route::post('/meeting-exception-reviews/{review}/approve', [MeetingExceptionController::class, 'approve']);
     Route::post('/meeting-exception-reviews/{review}/correction', [MeetingExceptionController::class, 'correction']);
+    Route::post('/meeting-exception-reviews/{review}/reject', [MeetingExceptionController::class, 'rejectReview']);
     Route::post('/meeting-exceptions/{case}/reject', [MeetingExceptionController::class, 'reject']);
     Route::post('/meeting-exceptions/{case}/withdraw', [MeetingExceptionController::class, 'withdraw']);
     Route::post('/meeting-exceptions/{case}/apply', [MeetingExceptionController::class, 'apply']);

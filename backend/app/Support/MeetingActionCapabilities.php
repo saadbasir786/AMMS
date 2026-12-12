@@ -71,6 +71,7 @@ class MeetingActionCapabilities
             ],
             'exceptions' => [
                 'view' => $this->allows(fn (): bool => $gate->allows('viewMeeting', [MeetingExceptionCase::class, $meeting])),
+                'history' => $this->allows(fn (): bool => app(\App\Support\MeetingExceptionGovernanceResolver::class)->mayHistoryView($meeting, $actor)),
                 'create' => $this->allows(fn (): bool => $gate->allows('create', [MeetingExceptionCase::class, $meeting])),
                 'submit' => $this->canExceptionOperation($meeting, $actor, 'submit'),
                 'withdraw' => $this->canExceptionOperation($meeting, $actor, 'withdraw'),

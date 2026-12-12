@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions\Exceptions;
 
+use App\Actions\Exceptions\Concerns\ExceptionWorkflowSupport;
 use App\Models\MeetingExceptionCase;
 use App\Models\MeetingExceptionCaseVersion;
 use App\Models\User;
@@ -13,6 +14,8 @@ use Illuminate\Support\Str;
 
 class UpdateMeetingExceptionDraft
 {
+    use ExceptionWorkflowSupport;
+
     public function __construct(private MeetingExceptionGovernanceResolver $governance) {}
 
     public function execute(MeetingExceptionCase $case, User $actor, string $reason, ?string $administrativeNote = null, bool $replacementExpected = false, ?string $proposedResumeDate = null): MeetingExceptionCase
@@ -30,7 +33,11 @@ class UpdateMeetingExceptionDraft
             abort_unless(in_array($locked->status, [MeetingExceptionCase::DRAFT, MeetingExceptionCase::RETURNED_FOR_CORRECTION], true), 409, 'MEETING_EXCEPTION_NOT_ALLOWED');
             $current = $locked->currentVersion;
             if ($locked->status === MeetingExceptionCase::DRAFT && $current && !$current->isSubmitted()) {
-                $current->update(['reason' => $reason, 'administrative_note' => $administrativeNote, 'replacement_expected' => $replacementExpected, 'proposed_resume_date' => $proposedResumeDate]);
+                $current->fill(['reason' => $reason, 'administrative_note' => $administrativeNote, 'replacement_expected' => $replacementExpected, 'proposed_resume_date' => $proposedResumeDate]);
+                if ($current->isDirty()) {
+                    $current->save();
+                    $this->audit($locked->meeting, $actor, 'MEETING_EXCEPTION_CASE_UPDATED', null, $this->exceptionMetadata($locked));
+                }
                 return $locked->fresh(['currentVersion', 'versions']);
             }
             $version = $locked->versions()->create([
@@ -41,6 +48,7 @@ class UpdateMeetingExceptionDraft
                 'prepared_by_user_id' => $actor->id, 'created_at' => now(),
             ]);
             $locked->forceFill(['current_version_id' => $version->id, 'status' => MeetingExceptionCase::DRAFT, 'baseline_meeting_status' => $locked->meeting->status, 'baseline_schedule_version_id' => $locked->meeting->current_schedule_version_id, 'baseline_participant_version_id' => $locked->meeting->current_participant_version_id, 'updated_at' => now()])->save();
+            $this->audit($locked->meeting, $actor, 'MEETING_EXCEPTION_CASE_UPDATED', null, $this->exceptionMetadata($locked));
             return $locked->fresh(['currentVersion', 'versions']);
         });
     }

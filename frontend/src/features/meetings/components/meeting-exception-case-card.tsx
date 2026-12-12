@@ -4,9 +4,8 @@ import {
   Send,
   RotateCcw,
   CheckCircle2,
-  CalendarDays,
-  FileCheck2,
-  CalendarClock
+  CalendarClock,
+  ChevronDown,
 } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -37,15 +36,21 @@ const STATUS_LABELS: Record<string, { label: string; color: string }> = {
 type MeetingExceptionCaseCardProps = {
   item: ExceptionCase
   busy: boolean
+  expanded: boolean
+  onToggle: () => void
   onAction: (kind: string, item: ExceptionCase) => void
-  onReviewAction: (reviewId: number, action: 'acknowledge' | 'approve' | 'correction') => Promise<void>
+  onReviewAction: (reviewId: number, action: 'acknowledge' | 'approve' | 'correction' | 'reject') => Promise<void>
+  children?: React.ReactNode
 }
 
 export function MeetingExceptionCaseCard({
   item,
   busy,
+  expanded,
+  onToggle,
   onAction,
   onReviewAction,
+  children,
 }: MeetingExceptionCaseCardProps) {
   const capabilities = item.action_capabilities
   const statusCfg = STATUS_LABELS[item.status] || {
@@ -55,32 +60,60 @@ export function MeetingExceptionCaseCard({
 
   const reviews = item.reviews || []
   const currentVer = item.current_version
+  const hasAvailableActions =
+    Object.values(capabilities || {}).some(Boolean) ||
+    reviews.some((review) => Object.values(review.action_capabilities || {}).some(Boolean))
+  const detailsId = `exception-case-details-${item.id}`
+  const toggleId = `exception-case-toggle-${item.id}`
+  const completedReviews = reviews.filter((review) => ['APPROVED', 'ACKNOWLEDGED'].includes(review.status)).length
 
   return (
-    <Card className="border border-border/70 shadow-xs" dir="rtl">
-      <CardHeader className="p-4 sm:p-5 border-b border-border/60">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <span className="text-[11px] font-semibold text-muted-foreground block font-mono">
-              پرونده #{item.id} • نسخه {currentVer?.version_number || '۱'}
-            </span>
-            <h3 className="text-sm sm:text-base font-bold text-foreground mt-0.5">
-              {CASE_LABELS[item.case_type] || item.case_type}
-            </h3>
-          </div>
-
-          <span
-            className={cn(
-              'px-2.5 py-1 rounded-lg text-xs font-bold border w-fit',
-              statusCfg.color
-            )}
+      <Card className="border border-border/70 shadow-xs" dir="rtl">
+        <CardHeader className="p-3 sm:p-4">
+          <button
+            id={toggleId}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={detailsId}
+            onClick={onToggle}
+            className="flex w-full items-center justify-between gap-3 text-start"
           >
-            {statusCfg.label}
-          </span>
-        </div>
-      </CardHeader>
+            <span className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-[11px] font-semibold text-muted-foreground font-mono">
+                پرونده #{item.id} • نسخه {currentVer?.version_number || '۱'}
+              </span>
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-bold text-foreground">
+                  {CASE_LABELS[item.case_type] || item.case_type}
+                </span>
+                <span
+                  className={cn(
+                    'px-2.5 py-1 rounded-lg text-[11px] font-bold border w-fit',
+                    statusCfg.color
+                  )}
+                >
+                  {statusCfg.label}
+                </span>
+                {hasAvailableActions && (
+                  <Badge variant="outline" className="border-primary/30 bg-primary/5 text-primary">
+                    نیازمند اقدام
+                  </Badge>
+                )}
+              </span>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+                <span>{item.created_at ? formatSolarDateTime(item.created_at) : 'تاریخ ثبت نامشخص'}</span>
+                {reviews.length > 0 && <span>{completedReviews} از {reviews.length} بررسی انجام شده</span>}
+              </span>
+            </span>
 
-      <CardContent className="p-4 sm:p-5 space-y-4">
+            <span className="flex shrink-0 items-center gap-1.5 text-xs font-semibold text-primary">
+              <span>{expanded ? 'بستن جزئیات' : 'مشاهده جزئیات'}</span>
+              <ChevronDown className={cn('size-4 transition-transform', expanded && 'rotate-180')} />
+            </span>
+          </button>
+        </CardHeader>
+
+        <CardContent id={detailsId} role="region" aria-labelledby={toggleId} hidden={!expanded} className="border-t border-border/60 p-4 sm:p-5 space-y-4">
         {/* Case Meta Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
@@ -150,19 +183,28 @@ export function MeetingExceptionCaseCard({
                     {r.reason && <p className="mt-2 text-xs leading-relaxed">دلیل بررسی: {r.reason}</p>}
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <Badge variant={r.status === 'APPROVED' ? 'default' : 'outline'} className="text-[10px]">
-                      {r.status === 'APPROVED' ? 'تأییدشده' : r.status === 'ACKNOWLEDGED' ? 'تأیید دریافت' : r.status === 'CORRECTION_REQUESTED' ? 'درخواست اصلاح' : 'در انتظار'}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Badge variant={r.status === 'APPROVED' ? 'default' : 'outline'} className={cn('text-[10px]', r.status === 'REJECTED' && 'border-rose-300 text-rose-700')}>
+                      {r.status === 'APPROVED' ? 'تأییدشده' : r.status === 'ACKNOWLEDGED' ? 'تأیید دریافت' : r.status === 'CORRECTION_REQUESTED' ? 'درخواست اصلاح' : r.status === 'REJECTED' ? 'رد شده' : 'در انتظار'}
                     </Badge>
 
-                    {r.status === 'PENDING' && (
-                      <div className="flex gap-1.5">
+                    {(r.status === 'PENDING' || r.action_capabilities?.reject) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {r.action_capabilities?.reject && <Button
+                          size="sm"
+                          variant="destructive"
+                          disabled={busy}
+                          onClick={() => onReviewAction(r.id, 'reject')}
+                          className="h-8 rounded-lg px-3 text-xs font-semibold leading-none whitespace-nowrap"
+                        >
+                          رد پرونده
+                        </Button>}
                         {r.action_capabilities?.acknowledge && <Button
                           size="sm"
                           variant="outline"
                           disabled={busy}
                           onClick={() => onReviewAction(r.id, 'acknowledge')}
-                          className="h-7.5 text-xs font-semibold rounded-lg"
+                          className="h-8 rounded-lg px-3 text-xs font-semibold leading-none whitespace-nowrap"
                         >
                           تأیید دریافت
                         </Button>}
@@ -170,11 +212,19 @@ export function MeetingExceptionCaseCard({
                           size="sm"
                           disabled={busy}
                           onClick={() => onReviewAction(r.id, 'approve')}
-                          className="h-7.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
+                          className="h-8 rounded-lg px-3 text-xs font-semibold leading-none whitespace-nowrap bg-emerald-600 hover:bg-emerald-700 text-white"
                         >
                           تأیید
                         </Button>}
-                        {r.action_capabilities?.correction && <Button variant="outline" disabled={busy} onClick={() => onReviewAction(r.id, 'correction')}>برگشت جهت اصلاح</Button>}
+                        {r.action_capabilities?.correction && <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() => onReviewAction(r.id, 'correction')}
+                          className="h-8 rounded-lg px-3 text-xs font-semibold leading-none whitespace-nowrap"
+                        >
+                          برگشت جهت اصلاح
+                        </Button>}
                       </div>
                     )}
                   </div>
@@ -233,7 +283,12 @@ export function MeetingExceptionCaseCard({
             </Button>
           )}
         </div>
-      </CardContent>
-    </Card>
+        {expanded && children && (
+          <div className="flex justify-end border-t border-border/50 pt-3">
+            {children}
+          </div>
+        )}
+        </CardContent>
+      </Card>
   )
 }

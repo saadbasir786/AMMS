@@ -88,6 +88,7 @@ export type MeetingActionCapabilities = {
   participant_change: { view: boolean; create: boolean; manage: boolean; confirm: boolean; approve: boolean; finalize: boolean; return: boolean; reject: boolean }
   exceptions: {
     view: boolean
+    history: boolean
     create: boolean
     submit: boolean
     withdraw: boolean
@@ -334,14 +335,14 @@ export type ExceptionCaseType =
 
 export type ExceptionReview = {
   reason?: string | null
-  action_capabilities?: { acknowledge: boolean; approve: boolean; correction: boolean }
+  action_capabilities?: { acknowledge: boolean; approve: boolean; correction: boolean; reject: boolean }
   unit_name?: string | null
   id: number
   reviewer_type: string
   review_requirement: string
   organizational_unit_id?: number
   authority_employee_id?: number
-  status: 'PENDING' | 'ACKNOWLEDGED' | 'APPROVED' | 'CORRECTION_REQUESTED'
+  status: 'PENDING' | 'ACKNOWLEDGED' | 'APPROVED' | 'CORRECTION_REQUESTED' | 'REJECTED'
 }
 
 export type ExceptionVersion = {
@@ -369,6 +370,9 @@ export type ExceptionCase = {
 }
 
 export type MeetingExceptionData = {
+  active_case_exists: boolean
+  actions?: WorkspaceAuditItem[]
+  actions_meta?: PaginationMeta
   meeting: {
     id: number
     meeting_number: string

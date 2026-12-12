@@ -27,21 +27,46 @@ use App\Http\Resources\MeetingExceptionReviewResource;
 use App\Models\Meeting;
 use App\Models\MeetingExceptionCase;
 use App\Models\MeetingExceptionReview;
+use App\Support\MeetingExceptionGovernanceResolver;
+use App\Support\MeetingWorkspacePagination;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Gate;
 
 class MeetingExceptionController extends Controller
 {
-    public function index(PaginatedRequest $request, Meeting $meeting)
+    public function index(PaginatedRequest $request, Meeting $meeting, MeetingExceptionGovernanceResolver $governance)
     {
         Gate::authorize('viewMeeting', [MeetingExceptionCase::class, $meeting]);
         $cases = $meeting->exceptionCases()->with(['meeting.request', 'meeting.units', 'meeting.authorityContext', 'currentVersion.reviews.organizationalUnit', 'currentVersion.reviews.version.exceptionCase.meeting'])
             ->latest('id')->paginate(min(max($request->integer('per_page', 15), 1), 50));
+        $canViewHistory = $governance->mayHistoryView($meeting, $request->user());
+        $actionsQuery = $meeting->rescheduleActions()
+            ->with('actor')
+            ->whereIn('action', [
+                'MEETING_EXCEPTION_CASE_CREATED',
+                'MEETING_EXCEPTION_CASE_UPDATED',
+                'MEETING_EXCEPTION_CASE_SUBMITTED',
+                'MEETING_EXCEPTION_REVIEW_ACKNOWLEDGED',
+                'MEETING_EXCEPTION_REVIEW_APPROVED',
+                'MEETING_EXCEPTION_CASE_CORRECTION_REQUESTED',
+                'MEETING_EXCEPTION_CASE_REJECTED',
+                'MEETING_EXCEPTION_CASE_WITHDRAWN',
+                'MEETING_POSTPONED',
+                'MEETING_CANCELLED',
+                'MEETING_REOPENED',
+                'MEETING_RESUMED',
+            ])
+            ->when(!$canViewHistory, fn ($query) => $query->where('meeting_actions.id', -1))
+            ->latest('id');
+        $actions = MeetingWorkspacePagination::read($actionsQuery, $request, 'actions_page');
         $meeting->loadMissing(['request', 'currentScheduleVersion']);
 
         return MeetingExceptionCaseResource::collection($cases)->additional([
             'success' => true,
             'message' => 'پرونده‌های وضعیت استثنایی جلسه.',
+            'active_case_exists' => $meeting->exceptionCases()->where('active_marker', 1)->exists(),
+            'actions' => $actions['data'],
+            'actions_meta' => $actions['meta'],
             'meeting' => [
                 'id' => $meeting->id, 'meeting_number' => $meeting->meeting_number,
                 'title' => $meeting->title, 'status' => $meeting->status,
@@ -115,10 +140,18 @@ class MeetingExceptionController extends Controller
         return new MeetingExceptionCaseResource($action->execute($review, $request->user(), $request->string('reason')->toString()));
     }
 
+    public function rejectReview(MeetingExceptionDecisionRequest $request, MeetingExceptionReview $review, RejectMeetingExceptionCase $action): MeetingExceptionCaseResource
+    {
+        $review->load('version.exceptionCase.meeting');
+        Gate::authorize('reject', $review);
+
+        return new MeetingExceptionCaseResource($action->executeFromReview($review, $request->user(), $request->string('reason')->toString()));
+    }
+
     public function reject(MeetingExceptionDecisionRequest $request, MeetingExceptionCase $case, RejectMeetingExceptionCase $action): MeetingExceptionCaseResource
     {
         $case->load('meeting');
-        Gate::authorize('apply', $case);
+        Gate::authorize('reject', $case);
 
         return new MeetingExceptionCaseResource($action->execute($case, $request->user(), $request->string('reason')->toString()));
     }

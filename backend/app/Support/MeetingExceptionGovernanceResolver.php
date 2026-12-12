@@ -93,6 +93,53 @@ class MeetingExceptionGovernanceResolver
         return $case->meeting && $this->mayView($case->meeting, $user) && $user->can('meeting.exception.apply') && $this->owner($case->meeting, $user);
     }
 
+    public function mayReject(MeetingExceptionCase $case, User $user): bool
+    {
+        if (!$case->meeting || !in_array($case->status, [MeetingExceptionCase::UNDER_REVIEW, MeetingExceptionCase::READY_TO_APPLY], true)) return false;
+
+        $meeting = $case->meeting;
+        if (!$this->isInternalDirectorate($meeting)) {
+            return $this->mayApply($case, $user);
+        }
+
+        $unitId = (int) $meeting->organizing_unit_id;
+        if ($unitId <= 0 || !$this->mayView($meeting, $user)) return false;
+
+        $case->loadMissing('currentVersion.reviews');
+        $review = $case->currentVersion?->reviews?->first(fn (MeetingExceptionReview $review): bool =>
+            $review->reviewer_type === MeetingExceptionReview::UNIT
+            && $review->review_requirement === MeetingExceptionReview::APPROVAL
+            && (int) $review->organizational_unit_id === $unitId
+        );
+
+        return $review instanceof MeetingExceptionReview && $this->mayRejectReview($review, $user);
+    }
+
+    public function mayRejectReview(MeetingExceptionReview $review, User $user): bool
+    {
+        $review->loadMissing('version.exceptionCase.meeting');
+        $case = $review->version?->exceptionCase;
+        $meeting = $case?->meeting;
+        if (!$case || !$meeting || !in_array($case->status, [MeetingExceptionCase::UNDER_REVIEW, MeetingExceptionCase::READY_TO_APPLY], true)) return false;
+        if (!$this->isInternalDirectorate($meeting)) return false;
+
+        $expectedReviewStatus = $case->status === MeetingExceptionCase::UNDER_REVIEW
+            ? MeetingExceptionReview::PENDING
+            : MeetingExceptionReview::APPROVED;
+
+        return (int) $case->current_version_id === (int) $review->exception_case_version_id
+            && $review->reviewer_type === MeetingExceptionReview::UNIT
+            && $review->review_requirement === MeetingExceptionReview::APPROVAL
+            && $review->status === $expectedReviewStatus
+            && (int) $review->organizational_unit_id === (int) $meeting->organizing_unit_id
+            && $this->mayApprove($review, $user);
+    }
+
+    public function isInternalDirectorate(Meeting $meeting): bool
+    {
+        return $this->resolve($meeting)['flow_type'] === 'INTERNAL_DIRECTORATE';
+    }
+
     public function mayAcknowledge(MeetingExceptionReview $review, User $user): bool
     {
         $meeting = $review->version?->exceptionCase?->meeting;

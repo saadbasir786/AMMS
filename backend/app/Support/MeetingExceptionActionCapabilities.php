@@ -15,6 +15,8 @@ class MeetingExceptionActionCapabilities
     public function forCase(MeetingExceptionCase $case, User $actor): array
     {
         $gate = Gate::forUser($actor);
+        $governance = app(MeetingExceptionGovernanceResolver::class);
+        $reviewLevelRejection = $case->meeting && $governance->isInternalDirectorate($case->meeting);
         $draft = in_array($case->status, ['DRAFT', 'RETURNED_FOR_CORRECTION'], true);
         $ready = $case->status === 'READY_TO_APPLY';
 
@@ -22,7 +24,7 @@ class MeetingExceptionActionCapabilities
             'edit' => $draft && $gate->allows('updateDraft', $case),
             'submit' => $case->status === 'DRAFT' && $gate->allows('submit', $case),
             'withdraw' => in_array($case->status, ['DRAFT', 'UNDER_REVIEW', 'RETURNED_FOR_CORRECTION'], true) && $gate->allows('withdraw', $case),
-            'reject' => in_array($case->status, ['UNDER_REVIEW', 'READY_TO_APPLY'], true) && $gate->allows('apply', $case),
+            'reject' => !$reviewLevelRejection && in_array($case->status, ['UNDER_REVIEW', 'READY_TO_APPLY'], true) && $gate->allows('reject', $case),
             'apply' => $ready && $case->case_type !== 'RESUMPTION' && $gate->allows('apply', $case),
             'resume' => $ready && $case->case_type === 'RESUMPTION' && $gate->allows('apply', $case),
         ];
@@ -36,7 +38,8 @@ class MeetingExceptionActionCapabilities
         $gate = Gate::forUser($actor);
         $ack = $pending && $gate->allows('acknowledge', $review);
         $approve = $pending && $gate->allows('approve', $review);
+        $reject = $gate->allows('reject', $review);
 
-        return ['acknowledge' => $ack, 'approve' => $approve, 'correction' => $ack || $approve];
+        return ['acknowledge' => $ack, 'approve' => $approve, 'correction' => $ack || $approve, 'reject' => $reject];
     }
 }

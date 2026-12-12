@@ -50,4 +50,9 @@ class MeetingExceptionCasePolicy
     {
         return app(MeetingExceptionGovernanceResolver::class)->mayApply($case, $user);
     }
+
+    public function reject(User $user, MeetingExceptionCase $case): bool
+    {
+        return app(MeetingExceptionGovernanceResolver::class)->mayReject($case, $user);
+    }
 }

@@ -22,15 +22,20 @@ before(async () => {
 after(async () => { await server?.close() })
 
 const base = { id: 1, case_type: 'POSTPONEMENT', status: 'UNDER_REVIEW', governance_mode: 'PEER_MULTI_UNIT', created_at: '2026-09-07T10:00:00Z', reviews: [] }
-const renderCase = (item) => renderToStaticMarkup(React.createElement(CaseCard, { item, busy: false, onAction() {}, async onReviewAction() {} }))
+const renderCase = (item) => renderToStaticMarkup(React.createElement(CaseCard, {
+  item, busy: false, expanded: true, onToggle() {}, onAction() {}, async onReviewAction() {},
+}))
 
 test('only the authorized review row exposes approve and correction controls', () => {
   const html = renderCase({ ...base, reviews: [
     { id: 10, reviewer_type: 'UNIT', review_requirement: 'APPROVAL', status: 'PENDING', unit_name: 'ریاست مجاز', action_capabilities: { approve: true, correction: true } },
     { id: 11, reviewer_type: 'UNIT', review_requirement: 'APPROVAL', status: 'PENDING', unit_name: 'ریاست دیگر', action_capabilities: { approve: false, correction: false } },
   ] })
-  assert.equal((html.match(/<button/g) || []).length, 2)
-  assert.match(html, /برگشت جهت اصلاح/)
+  const [, authorizedReview, otherReview] = html.split(/ریاست مجاز|ریاست دیگر/)
+  const actionLabels = [...authorizedReview.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)]
+    .map(([, label]) => label.trim())
+  assert.deepEqual(actionLabels, ['تأیید', 'برگشت جهت اصلاح'])
+  assert.doesNotMatch(otherReview, /<button\b/)
   assert.doesNotMatch(html, /PEER_MULTI_UNIT|APPROVAL/)
 })
 

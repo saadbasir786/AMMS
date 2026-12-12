@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Models\Employee;
 use App\Models\Meeting;
+use App\Models\MeetingAction;
 use App\Models\MeetingAttendanceRecord;
 use App\Models\MeetingExceptionCase;
 use App\Models\MeetingExceptionCaseVersion;
@@ -24,6 +25,7 @@ use App\Support\ParticipantVersionService;
 use App\Support\ScheduleVersionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class MeetingExceptionTest extends TestCase
@@ -116,6 +118,31 @@ class MeetingExceptionTest extends TestCase
         $this->assertSame('DRAFT', $updated['status']);
     }
 
+    public function test_editing_exception_draft_is_recorded_as_an_immutable_workflow_action(): void
+    {
+        [$meeting, $owner] = $this->scheduledFixture();
+        $created = $this->actingAs($owner, 'sanctum')->postJson('/api/meetings/'.$meeting->id.'/exceptions', [
+            'case_type' => 'POSTPONEMENT',
+            'reason' => 'دلیل اولیه برای تعویق جلسه.',
+        ])->assertCreated()->json('data');
+
+        $this->actingAs($owner, 'sanctum')->putJson('/api/meeting-exceptions/'.$created['id'].'/draft', [
+            'reason' => 'دلیل اصلاح‌شده برای تعویق جلسه.',
+        ])->assertOk();
+
+        $audit = MeetingAction::query()
+            ->where('meeting_id', $meeting->id)
+            ->where('action', 'MEETING_EXCEPTION_CASE_UPDATED')
+            ->firstOrFail();
+        $this->assertSame($owner->id, (int) $audit->actor_id);
+        $this->assertSame($created['id'], (int) $audit->metadata['exception_case_id']);
+
+        $this->actingAs($owner, 'sanctum')->putJson('/api/meeting-exceptions/'.$created['id'].'/draft', [
+            'reason' => 'دلیل اصلاح‌شده برای تعویق جلسه.',
+        ])->assertOk();
+        $this->assertSame(1, MeetingAction::where('meeting_id', $meeting->id)->where('action', 'MEETING_EXCEPTION_CASE_UPDATED')->count());
+    }
+
     public function test_duplicate_application_returns_terminal_already_applied_error(): void
     {
         [$meeting, $owner, $director] = $this->scheduledFixture();
@@ -125,6 +152,7 @@ class MeetingExceptionTest extends TestCase
         $this->actingAs($director, 'sanctum')->postJson('/api/meeting-exception-reviews/'.$review->id.'/approve')->assertOk();
         $this->actingAs($owner, 'sanctum')->postJson('/api/meeting-exceptions/'.$created['id'].'/apply')->assertOk();
         $this->actingAs($owner, 'sanctum')->postJson('/api/meeting-exceptions/'.$created['id'].'/apply')->assertStatus(409)->assertJsonPath('code', 'MEETING_EXCEPTION_ALREADY_APPLIED');
+        $this->actingAs($owner, 'sanctum')->getJson('/api/meetings/'.$meeting->id.'/exceptions')->assertOk()->assertJsonPath('active_case_exists', false);
     }
 
     public function test_non_owner_business_actors_cannot_create_or_apply_exception(): void
@@ -137,6 +165,41 @@ class MeetingExceptionTest extends TestCase
         $this->actingAs($owner, 'sanctum')->postJson('/api/meetings/'.$meeting->id.'/exceptions', ['case_type' => 'POSTPONEMENT', 'reason' => 'تعویق مجاز.'])->assertCreated();
     }
 
+    public function test_internal_exception_rejection_is_reserved_to_same_unit_director(): void
+    {
+        [$meeting, $owner, $director] = $this->scheduledFixture();
+        $created = $this->actingAs($owner, 'sanctum')->postJson('/api/meetings/'.$meeting->id.'/exceptions', [
+            'case_type' => 'POSTPONEMENT',
+            'reason' => 'به دلیل ضرورت اداری، تغییر زمان جلسه درخواست می‌شود.',
+        ])->assertCreated()->json('data');
+        $caseUrl = '/api/meeting-exceptions/'.$created['id'];
+
+        $this->actingAs($owner, 'sanctum')->postJson($caseUrl.'/submit')->assertOk();
+        $this->actingAs($owner, 'sanctum')->getJson($caseUrl)->assertOk()
+            ->assertJsonPath('data.action_capabilities.reject', false);
+        $this->actingAs($director, 'sanctum')->getJson($caseUrl)->assertOk()
+            ->assertJsonPath('data.action_capabilities.reject', false)
+            ->assertJsonPath('data.reviews.0.action_capabilities.reject', true);
+        $review = MeetingExceptionReview::where('exception_case_version_id', $created['current_version']['id'])->firstOrFail();
+
+        $otherDirector = User::where('email', 'finance.director@example.test')->firstOrFail();
+        $this->actingAs($otherDirector, 'sanctum')->postJson('/api/meeting-exception-reviews/'.$review->id.'/reject', ['reason' => 'این واحد مرجع این جلسه نیست.'])->assertForbidden();
+        $this->actingAs($owner, 'sanctum')->postJson($caseUrl.'/reject', ['reason' => 'مدیر اجراییه بدون تفویض صلاحیت نمی‌تواند رد کند.'])->assertForbidden();
+        $this->assertDatabaseHas('meeting_exception_cases', ['id' => $created['id'], 'status' => MeetingExceptionCase::UNDER_REVIEW]);
+
+        $this->actingAs($director, 'sanctum')->postJson('/api/meeting-exception-reviews/'.$review->id.'/reject', ['reason' => 'درخواست با ضوابط اداره مطابقت ندارد.'])
+            ->assertOk()->assertJsonPath('data.status', MeetingExceptionCase::REJECTED)
+            ->assertJsonPath('data.reviews.0.status', MeetingExceptionReview::REJECTED)
+            ->assertJsonPath('data.reviews.0.reason', 'درخواست با ضوابط اداره مطابقت ندارد.');
+        $this->assertDatabaseHas('meeting_exception_cases', ['id' => $created['id'], 'status' => MeetingExceptionCase::REJECTED, 'active_marker' => null]);
+        $this->assertDatabaseHas('meeting_exception_reviews', [
+            'id' => $review->id,
+            'status' => MeetingExceptionReview::REJECTED,
+            'reviewed_by_user_id' => $director->id,
+            'reason' => 'درخواست با ضوابط اداره مطابقت ندارد.',
+        ]);
+    }
+
     public function test_exception_workspace_returns_meeting_pagination_and_row_scoped_actions(): void
     {
         [$meeting, $owner, $director] = $this->scheduledFixture();
@@ -147,18 +210,92 @@ class MeetingExceptionTest extends TestCase
         $created = $this->actingAs($owner, 'sanctum')->postJson($url, ['case_type' => 'POSTPONEMENT', 'reason' => 'Review both units'])->assertCreated()->json('data');
         $this->actingAs($owner, 'sanctum')->getJson($url)->assertOk()
             ->assertJsonPath('meeting.id', $meeting->id)->assertJsonPath('meeting.current_schedule_version.id', $meeting->current_schedule_version_id)
-            ->assertJsonPath('data.0.action_capabilities.edit', true)->assertJsonPath('meta.total', 1);
+            ->assertJsonPath('data.0.action_capabilities.edit', true)->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('active_case_exists', true)
+            ->assertJsonPath('actions_meta.total', 1)
+            ->assertJsonPath('actions.0.action', 'MEETING_EXCEPTION_CASE_CREATED');
+        $this->actingAs($owner, 'sanctum')->getJson('/api/meetings/'.$meeting->id.'/action-capabilities')
+            ->assertOk()->assertJsonPath('data.exceptions.history', true);
         $this->actingAs($owner, 'sanctum')->postJson('/api/meeting-exceptions/'.$created['id'].'/submit')->assertOk();
         $rows = $this->actingAs($director, 'sanctum')->getJson($url)->assertOk()->json('data.0.reviews');
         foreach ($rows as $row) {
             $own = (int) $row['organizational_unit_id'] === (int) $meeting->organizing_unit_id;
             $this->assertSame($own, $row['action_capabilities']['approve']);
             $this->assertSame($own, $row['action_capabilities']['correction']);
+            $this->assertSame($own, $row['action_capabilities']['reject']);
         }
         $foreign = collect($rows)->firstWhere('organizational_unit_id', $finance->id);
         $this->actingAs($director, 'sanctum')->postJson('/api/meeting-exception-reviews/'.$foreign['id'].'/approve')->assertForbidden();
-        $this->actingAs($owner, 'sanctum')->getJson($url.'?page=2&per_page=1')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 1);
+        $this->actingAs($owner, 'sanctum')->getJson($url.'?page=2&per_page=1')->assertOk()
+            ->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 1)->assertJsonPath('active_case_exists', true);
         $this->actingAs($this->userForTest('system.admin@example.test'), 'sanctum')->getJson($url)->assertForbidden();
+    }
+
+    public function test_exception_workflow_actions_are_filtered_paginated_independently_and_scoped_to_meeting(): void
+    {
+        [$meeting, $owner] = $this->scheduledFixture();
+        [$otherMeeting] = $this->scheduledFixture();
+
+        $created = $this->actingAs($owner, 'sanctum')->postJson('/api/meetings/'.$meeting->id.'/exceptions', [
+            'case_type' => 'POSTPONEMENT',
+            'reason' => 'جلسه به دلیل شرایط اضطراری به تعویق می‌افتد.',
+        ])->assertCreated()->json('data');
+        $this->actingAs($owner, 'sanctum')->postJson('/api/meeting-exceptions/'.$created['id'].'/submit')->assertOk();
+        $this->actingAs($owner, 'sanctum')->postJson('/api/meetings/'.$otherMeeting->id.'/exceptions', [
+            'case_type' => 'POSTPONEMENT',
+            'reason' => 'پروندهٔ جلسهٔ دیگر.',
+        ])->assertCreated();
+        MeetingAction::create([
+            'meeting_id' => $meeting->id,
+            'actor_id' => $owner->id,
+            'action' => 'PARTICIPANT_CHANGE_CASE_CREATED',
+            'metadata' => [],
+            'created_at' => now(),
+        ]);
+
+        $pageTwo = $this->actingAs($owner, 'sanctum')->getJson('/api/meetings/'.$meeting->id.'/exceptions?page=2&actions_page=2&per_page=1')
+            ->assertOk()
+            ->assertJsonCount(0, 'data')
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('actions_meta.current_page', 2)
+            ->assertJsonPath('actions_meta.total', 2)
+            ->assertJsonPath('actions.0.action', 'MEETING_EXCEPTION_CASE_CREATED');
+
+        $this->assertSame($created['id'], (int) $pageTwo->json('actions.0.metadata.exception_case_id'));
+
+        $pageOne = $this->actingAs($owner, 'sanctum')->getJson('/api/meetings/'.$meeting->id.'/exceptions?page=1&actions_page=1&per_page=1')
+            ->assertOk()
+            ->assertJsonPath('meta.current_page', 1)
+            ->assertJsonPath('data.0.id', $created['id'])
+            ->assertJsonPath('actions_meta.current_page', 1)
+            ->assertJsonPath('actions.0.action', 'MEETING_EXCEPTION_CASE_SUBMITTED');
+        $this->assertSame($created['id'], (int) $pageOne->json('actions.0.metadata.exception_case_id'));
+    }
+
+    public function test_exception_workflow_history_is_not_returned_without_history_permission(): void
+    {
+        [$meeting, $owner] = $this->scheduledFixture();
+        $created = $this->actingAs($owner, 'sanctum')->postJson('/api/meetings/'.$meeting->id.'/exceptions', [
+            'case_type' => 'POSTPONEMENT',
+            'reason' => 'جلسه باید به تعویق بیفتد.',
+        ])->assertCreated()->json('data');
+
+        foreach ($owner->roles as $role) {
+            $role->revokePermissionTo('meeting.exception.history.view');
+        }
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        $owner->unsetRelation('roles');
+
+        $this->assertTrue($owner->can('meeting.exception.view'));
+        $this->assertFalse($owner->can('meeting.exception.history.view'));
+        $this->actingAs($owner, 'sanctum')->getJson('/api/meetings/'.$meeting->id.'/exceptions')
+            ->assertOk()
+            ->assertJsonPath('actions', [])
+            ->assertJsonPath('actions_meta.total', 0);
+        $this->actingAs($owner, 'sanctum')->getJson('/api/meetings/'.$meeting->id.'/action-capabilities')
+            ->assertOk()->assertJsonPath('data.exceptions.history', false);
+        $this->actingAs($owner, 'sanctum')->getJson('/api/meeting-exceptions/'.$created['id'].'/versions')->assertForbidden();
     }
 
     private function userForTest(string $email): User

@@ -5,9 +5,7 @@ import {
   RotateCw,
   AlertCircle,
   ShieldCheck,
-  LockKeyhole,
-  Clock3,
-  CalendarClock
+  LockKeyhole
 } from 'lucide-react'
 import { PageHeader } from '@/components/amms/page-header'
 import { StatusBadge } from '@/components/amms/status-badge'
@@ -33,7 +31,7 @@ import { api, apiData } from '@/lib/api-client'
 import { MeetingExceptionFormCard } from '../components/meeting-exception-form-card'
 import { MeetingExceptionCaseCard } from '../components/meeting-exception-case-card'
 import { WorkspacePagination } from '../components/workspace-pagination'
-import { caseTypeLabels, workspaceStatusLabels } from '../lib/workspace-labels'
+import { WorkspaceAuditCard } from '../components/workspace-audit-card'
 import { exceptionCreatePayload } from '../lib/workspace-contracts'
 import type { MeetingExceptionData, ExceptionCase, ExceptionCaseType } from '../types'
 import { fetchMeetingActionCapabilities } from '../lib/meeting-capabilities'
@@ -50,9 +48,11 @@ export function MeetingExceptionsPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
+  const [actionsPage, setActionsPage] = useState(1)
+  const [expandedCaseId, setExpandedCaseId] = useState<number | null>(null)
   const [editTarget, setEditTarget] = useState<ExceptionCase | null>(null)
   const [editReason, setEditReason] = useState('')
-  const [decisionTarget, setDecisionTarget] = useState<{ kind: 'correction' | 'reject'; id: number } | null>(null)
+  const [decisionTarget, setDecisionTarget] = useState<{ kind: 'correction' | 'reject'; id: number; scope: 'case' | 'review' } | null>(null)
   const [decisionReason, setDecisionReason] = useState('')
   const [dialogError, setDialogError] = useState<string | null>(null)
 
@@ -74,10 +74,21 @@ export function MeetingExceptionsPage() {
     setError(null)
     try {
       const [res, actionCapabilities] = await Promise.all([
-        api.get(`/meetings/${id}/exceptions`, { params: { page, per_page: 15 } }),
+        api.get(`/meetings/${id}/exceptions`, { params: { page, actions_page: actionsPage, per_page: 15 } }),
         fetchMeetingActionCapabilities(id),
       ])
+      const loadedCases: ExceptionCase[] = res.data?.data || []
       setData(res.data)
+      setExpandedCaseId((currentId) => {
+        if (currentId !== null && loadedCases.some((item) => item.id === currentId)) return currentId
+
+        const actionableCase = loadedCases.find((item) =>
+          Object.values(item.action_capabilities || {}).some(Boolean) ||
+          item.reviews?.some((review) => Object.values(review.action_capabilities || {}).some(Boolean))
+        )
+
+        return actionableCase?.id ?? loadedCases[0]?.id ?? null
+      })
       setCapabilities(actionCapabilities)
     } catch (err: any) {
       setError(
@@ -87,7 +98,7 @@ export function MeetingExceptionsPage() {
     } finally {
       setLoading(false)
     }
-  }, [id, page])
+  }, [id, page, actionsPage])
 
   useEffect(() => {
     loadData()
@@ -126,7 +137,7 @@ export function MeetingExceptionsPage() {
       return
     }
     if (kind === 'reject') {
-      setDecisionTarget({ kind: 'reject', id: item.id })
+      setDecisionTarget({ kind: 'reject', id: item.id, scope: 'case' })
       setDecisionReason('')
       return
     }
@@ -148,9 +159,9 @@ export function MeetingExceptionsPage() {
     }
   }
 
-  const handleReviewAction = async (reviewId: number, actionType: 'acknowledge' | 'approve' | 'correction') => {
-    if (actionType === 'correction') {
-      setDecisionTarget({ kind: 'correction', id: reviewId })
+  const handleReviewAction = async (reviewId: number, actionType: 'acknowledge' | 'approve' | 'correction' | 'reject') => {
+    if (actionType === 'correction' || actionType === 'reject') {
+      setDecisionTarget({ kind: actionType, id: reviewId, scope: 'review' })
       setDecisionReason('')
       setDialogError(null)
       return
@@ -186,6 +197,12 @@ export function MeetingExceptionsPage() {
 
   const cases = data?.data || []
   const meeting = data?.meeting
+  const canCreateCase = Boolean(
+    data &&
+    !data.active_case_exists &&
+    capabilities?.exceptions.create === true &&
+    ['SCHEDULED', 'POSTPONED', 'CANCELLED'].includes(meeting?.status || '')
+  )
 
   return (
     <div className="space-y-6" dir="rtl">
@@ -247,75 +264,110 @@ export function MeetingExceptionsPage() {
       {/* Main Content */}
       {!loading && data && (
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
-          {/* Main Column */}
-          <section className="space-y-6">
-            {/* Meeting Baseline Summary Card */}
-            <Card className="border border-border/70 shadow-xs">
-              <CardHeader className="p-4 sm:p-5 border-b border-border/60">
-                <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                  وضعیت و مبنای پرونده استثنایی
-                </h3>
-              </CardHeader>
-              <CardContent className="p-4 sm:p-5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
-                    <span className="text-[10px] text-muted-foreground block">شماره جلسه</span>
-                    <strong className="text-xs font-bold text-foreground block mt-0.5 font-mono">
-                      {meeting?.meeting_number || '—'}
-                    </strong>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
-                    <span className="text-[10px] text-muted-foreground block">وضعیت فعلی</span>
-                    <strong className="text-xs font-bold text-foreground block mt-0.5">
-                      {meeting?.status ? <StatusBadge status={meeting.status} /> : '—'}
-                    </strong>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
-                    <span className="text-[10px] text-muted-foreground block">نسخه زمان‌بندی</span>
-                    <strong className="text-xs font-bold text-foreground block mt-0.5 font-mono">
-                      نسخه {meeting?.current_schedule_version?.version_number || '—'}
-                    </strong>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
-                    <span className="text-[10px] text-muted-foreground block">درخواست اصلی</span>
-                    <strong className="text-xs font-bold text-foreground block mt-0.5">
-                      {meeting?.request_status === 'CONVERTED_TO_MEETING' ? 'تبدیل‌شده به جلسه' : '—'}
-                    </strong>
-                  </div>
+          {/* Meeting Baseline Summary Card */}
+          <Card className="border border-border/70 shadow-xs lg:col-span-2 lg:row-start-1">
+            <CardHeader className="p-4 sm:p-5 border-b border-border/60">
+              <h3 className="text-xs sm:text-sm font-bold text-foreground">
+                وضعیت و مبنای پرونده استثنایی
+              </h3>
+            </CardHeader>
+            <CardContent className="p-4 sm:p-5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
+                  <span className="text-[10px] text-muted-foreground block">شماره جلسه</span>
+                  <strong className="text-xs font-bold text-foreground block mt-0.5 font-mono">
+                    {meeting?.meeting_number || '—'}
+                  </strong>
                 </div>
-              </CardContent>
-            </Card>
 
-            {/* Create Exception Case Form */}
-            <MeetingExceptionFormCard
-              busy={busy}
-              canCreate={capabilities?.exceptions.create === true}
-              meetingStatus={meeting?.status}
-              onCreateCase={handleCreateCase}
-            />
+                <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
+                  <span className="text-[10px] text-muted-foreground block">وضعیت فعلی</span>
+                  <strong className="text-xs font-bold text-foreground block mt-0.5">
+                    {meeting?.status ? <StatusBadge status={meeting.status} /> : '—'}
+                  </strong>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
+                  <span className="text-[10px] text-muted-foreground block">نسخه زمان‌بندی</span>
+                  <strong className="text-xs font-bold text-foreground block mt-0.5 font-mono">
+                    نسخه {meeting?.current_schedule_version?.version_number || '—'}
+                  </strong>
+                </div>
+
+                <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50">
+                  <span className="text-[10px] text-muted-foreground block">درخواست اصلی</span>
+                  <strong className="text-xs font-bold text-foreground block mt-0.5">
+                    {meeting?.request_status === 'CONVERTED_TO_MEETING' ? 'تبدیل‌شده به جلسه' : '—'}
+                  </strong>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Main Column: existing cases */}
+          <section className="order-last space-y-6 lg:col-start-1 lg:row-start-2 lg:order-none">
+            {/* Active Exception Case Notice */}
+            {data.active_case_exists ? (
+              <Alert className="rounded-2xl border-amber-200 bg-amber-50/70 text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                <AlertCircle className="size-4" />
+                <AlertDescription className="flex flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+                  <span>برای این جلسه یک پروندهٔ فعال وجود دارد. ادامهٔ کار را از همان پرونده پیگیری کنید.</span>
+                  {page !== 1 && (
+                    <Button variant="outline" size="sm" onClick={() => setPage(1)} className="shrink-0 rounded-xl">
+                      نمایش پروندهٔ فعال
+                    </Button>
+                  )}
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
             {/* Existing Exception Cases */}
             <div className="space-y-4">
-              {cases.map((c: any) => (
-                <React.Fragment key={c.id}>
-                  <MeetingExceptionCaseCard
-                    item={c}
-                    busy={busy}
-                    onAction={handleAction}
-                    onReviewAction={handleReviewAction}
-                  />
-                  <VersionInspector endpoint={`/meeting-exceptions/${c.id}/versions`} domain="exception" currentVersionId={c.current_version?.id} />
-                </React.Fragment>
+              {cases.map((c) => (
+                <MeetingExceptionCaseCard
+                  key={c.id}
+                  item={c}
+                  busy={busy}
+                  expanded={expandedCaseId === c.id}
+                  onToggle={() => setExpandedCaseId((currentId) => currentId === c.id ? null : c.id)}
+                  onAction={handleAction}
+                  onReviewAction={handleReviewAction}
+                >
+                  {capabilities?.exceptions.history && (
+                    <VersionInspector
+                      endpoint={`/meeting-exceptions/${c.id}/versions`}
+                      domain="exception"
+                      currentVersionId={c.current_version?.id}
+                      triggerPlacement="inline"
+                      triggerLabel="تاریخچه نسخه‌ها"
+                    />
+                  )}
+                </MeetingExceptionCaseCard>
               ))}
             </div>
             <WorkspacePagination meta={data.meta} onChange={setPage} busy={busy || loading} />
           </section>
 
           {/* Sidebar Column */}
-          <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
+          <aside className="order-first space-y-6 lg:sticky lg:top-6 lg:self-start lg:col-start-2 lg:row-start-2 lg:order-none">
+            {canCreateCase && (
+              <MeetingExceptionFormCard
+                busy={busy}
+                canCreate={capabilities?.exceptions.create === true}
+                meetingStatus={meeting?.status}
+                onCreateCase={handleCreateCase}
+              />
+            )}
+
+            {capabilities?.exceptions.history && (
+              <WorkspaceAuditCard
+                actions={data.actions}
+                meta={data.actions_meta}
+                onPageChange={setActionsPage}
+                busy={busy || loading}
+              />
+            )}
+
             {/* Audit & Preservation Notice */}
             <Card className="border border-border/70 shadow-xs">
               <CardHeader className="p-4 sm:p-5 border-b border-border/60">
@@ -338,45 +390,36 @@ export function MeetingExceptionsPage() {
               </CardContent>
             </Card>
 
-            {/* Timeline of Cases */}
+            {/* Exception Cases Overview */}
             <Card className="border border-border/70 shadow-xs">
               <CardHeader className="p-4 sm:p-5 border-b border-border/60">
                 <div className="flex items-center gap-2">
                   <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-                    <Clock3 className="size-4" />
+                    <ShieldCheck className="size-4" />
                   </div>
                   <div>
                     <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                      خط زمانی پرونده‌های استثنایی
+                      نمای کلی پرونده‌ها
                     </h3>
                     <p className="text-[11px] text-muted-foreground">
-                      سوابق اقدامات ثبت‌شده برای این جلسه
+                      وضعیت پرونده‌های مربوط به این جلسه
                     </p>
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="p-4 sm:p-5 space-y-3">
-                {cases.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-2">
-                    هنوز پرونده استثنایی ثبت نشده است.
-                  </p>
-                ) : (
-                  <div className="space-y-2.5">
-                    {cases.map((c: any) => (
-                      <div
-                        key={`timeline-${c.id}`}
-                        className="p-2.5 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50 text-xs"
-                      >
-                        <strong className="font-semibold text-foreground block">
-                          پرونده #{c.id} • {caseTypeLabels[c.case_type] || 'پرونده استثنایی'}
-                        </strong>
-                        <span className="text-[10px] text-muted-foreground block mt-0.5">
-                          وضعیت: {workspaceStatusLabels[c.status] || 'نامشخص'}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <div className="rounded-xl border border-border/50 bg-slate-50/70 p-3 dark:bg-slate-900/40">
+                  <span className="block text-[10px] text-muted-foreground">مجموع پرونده‌های ثبت‌شده</span>
+                  <strong className="mt-1 block text-lg font-bold text-foreground">
+                    {data.meta?.total ?? cases.length}
+                  </strong>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-muted-foreground">پرونده فعال</span>
+                  <Badge variant={data.active_case_exists ? 'default' : 'outline'}>
+                    {data.active_case_exists ? 'در جریان' : 'وجود ندارد'}
+                  </Badge>
+                </div>
               </CardContent>
             </Card>
           </aside>
@@ -415,7 +458,7 @@ export function MeetingExceptionsPage() {
                   replacement_expected: editTarget.case_type === 'RESUMPTION',
                 })
               } else if (decisionTarget) {
-                const prefix = decisionTarget.kind === 'correction' ? 'meeting-exception-reviews' : 'meeting-exceptions'
+                const prefix = decisionTarget.scope === 'review' ? 'meeting-exception-reviews' : 'meeting-exceptions'
                 saved = await runCall('post', `/${prefix}/${decisionTarget.id}/${decisionTarget.kind}`, { reason: decisionReason })
               }
               if (saved) { setEditTarget(null); setDecisionTarget(null) }
