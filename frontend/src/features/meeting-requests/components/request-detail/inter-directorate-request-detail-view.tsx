@@ -24,6 +24,7 @@ export function InterDirectorateRequestDetailView({
   purposeLabels,
   priorityLabels,
   onAction,
+  canSubmitDraft,
   canResubmit,
   canManageParticipants,
   canIssueMeeting,
@@ -39,6 +40,7 @@ export function InterDirectorateRequestDetailView({
   purposeLabels: Record<string, string>
   priorityLabels: Record<string, string>
   onAction: (url: string, body?: any) => Promise<void>
+  canSubmitDraft: boolean
   canResubmit: boolean
   canManageParticipants: boolean
   canIssueMeeting: boolean
@@ -70,7 +72,7 @@ export function InterDirectorateRequestDetailView({
     if (request.status === 'DRAFT') {
       return (
         <RequestDraftActions
-          onSubmit={canRequesterExec ? () => run('submit-inter-directorate') : undefined}
+          onSubmit={canSubmitDraft ? () => run('submit-inter-directorate') : undefined}
           onEdit={onEdit}
           submitLabel="ارسال برای تأیید داخلی"
           submitting={busyAction === 'submit-inter-directorate'}

@@ -4,8 +4,7 @@ import {
   ArrowRight,
   RotateCw,
   AlertCircle,
-  Save,
-  CheckCircle2
+  Save
 } from 'lucide-react'
 import { PageHeader } from '@/components/amms/page-header'
 import { Button } from '@/components/ui/button'
@@ -17,7 +16,7 @@ import { MultiCalendarDatePicker } from '@/components/ui/multi-calendar-date-pic
 import { TimePicker } from '@/components/ui/time-picker'
 import { api, apiData } from '@/lib/api-client'
 import { fetchAllPages } from '@/lib/fetch-all-pages'
-import { ParticipantPicker } from '@/shared/components'
+import { ProposedParticipantsCard } from '../components/proposed-participants-card'
 import { TargetDirectoratesField } from '../components/target-directorates-field'
 import { participatingEmployees } from '../lib/participating-employees'
 import { RequestActionsPanel } from '../components/request-actions-panel'
@@ -72,7 +71,7 @@ export function EditRequestPage({
   const [targetIds, setTargetIds] = useState<number[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [canResubmit, setCanResubmit] = useState(false)
+  const [canSendBilateral, setCanSendBilateral] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const [form, setForm] = useState({
@@ -93,7 +92,7 @@ export function EditRequestPage({
     setLoading(true)
     setError(null)
     setRequest(null)
-    setCanResubmit(false)
+    setCanSendBilateral(false)
 
     async function loadForm(requestId: string) {
       try {
@@ -109,21 +108,21 @@ export function EditRequestPage({
             setError('ویرایش این درخواست برای شما در دسترس نیست.')
             return
           }
-          setCanResubmit(capabilities.resubmit)
+          if (isInterDirectorate) {
+            setCanSendBilateral(r.status === 'DRAFT' ? capabilities.submit : capabilities.resubmit)
+          }
         }
 
         const [unitsRes, empRes, venueRes] = await Promise.all([
           api.get('/organizational-units'),
           fetchAllPages<EmployeeItem>('/employees'),
-          isInterDirectorate
-            ? null
-            : fetchAllPages<ActiveVenueOption>('/meeting-venues').catch(() => []),
+          fetchAllPages<ActiveVenueOption>('/meeting-venues').catch(() => []),
         ])
         if (!active) return
         setRequest(r)
         setUnits(apiData(unitsRes) || [])
         setEmployees(empRes)
-        setVenues(venueRes || [])
+        setVenues(venueRes)
         setTargetIds((r.units || [])
           .filter((unit: { role: string }) => unit.role === 'TARGET')
           .map((unit: { organizational_unit_id: number }) => Number(unit.organizational_unit_id)))
@@ -155,17 +154,16 @@ export function EditRequestPage({
   const returned = interDirectorateReturn(request)
   const requiresReapproval = returned && request.status === 'RETURNED_BY_TARGET'
     && (form.subject.trim() !== request.subject || form.purpose !== request.purpose)
+  const showSendAction = !hasDestinations || (canSendBilateral && !requiresReapproval)
   const saveLabel = requiresReapproval
     ? 'ذخیره و ارسال برای تأیید مجدد رئیس ریاست درخواست‌کننده'
     : returned
     ? 'ذخیره تغییرات'
     : 'ذخیره تغییرات پیش‌نویس'
   const requesterUnitId = Number(request?.requesting_unit_id)
-  const targetUnitId = isInterDirectorate ? targetIds[0] : null
-
-  const multiEmployees = useMemo(
-    () => isMultiDirectorate ? participatingEmployees(employees, units, requesterUnitId, targetIds) : [],
-    [isMultiDirectorate, employees, units, requesterUnitId, targetIds],
+  const selectableEmployees = useMemo(
+    () => participatingEmployees(employees, units, requesterUnitId, hasDestinations ? targetIds : []),
+    [employees, units, requesterUnitId, hasDestinations, targetIds],
   )
 
   const changeTargets = (ids: number[]) => {
@@ -176,41 +174,6 @@ export function EditRequestPage({
       ...previous,
       participant_ids: previous.participant_ids.filter(id => eligibleIds.has(id)),
     }))
-  }
-
-  const allowedUnitIds = useMemo(() => {
-    const ids = new Set<number>()
-    if (requesterUnitId) ids.add(requesterUnitId)
-    if (targetUnitId) ids.add(targetUnitId)
-    let changed = true
-    while (changed) {
-      changed = false
-      for (const u of units) {
-        if (u.parent_id && ids.has(Number(u.parent_id)) && !ids.has(Number(u.id))) {
-          ids.add(Number(u.id))
-          changed = true
-        }
-      }
-    }
-    return ids
-  }, [requesterUnitId, targetUnitId, units])
-
-  const selectableEmployees = useMemo(() => {
-    return employees.filter((e) =>
-      allowedUnitIds.has(Number(e.organizational_unit_id ?? e.unit?.id))
-    )
-  }, [employees, allowedUnitIds])
-
-  const toggleParticipant = (empId: number) => {
-    setForm((prev) => {
-      const exists = prev.participant_ids.includes(empId)
-      return {
-        ...prev,
-        participant_ids: exists
-          ? prev.participant_ids.filter((id) => id !== empId)
-          : [...prev.participant_ids, empId],
-      }
-    })
   }
 
   const handleSave = async (submitForReview: boolean = false) => {
@@ -240,16 +203,14 @@ export function EditRequestPage({
         ...(!hasDestinations || participantsChanged ? { participant_ids } : {}),
       }))
 
-      if (submitForReview && !hasDestinations) {
-        await api.post(`/meeting-requests/${id}/submit`)
-      }
       // A material correction after a target return already starts requester reapproval.
-      if (submitForReview && returned && canResubmit && saved.status === request.status) {
+      if (submitForReview && showSendAction && saved.status === request.status) {
+        const action = returned?.endpoint ?? (isInterDirectorate ? 'submit-inter-directorate' : 'submit')
         try {
-          await api.post(`/meeting-requests/${id}/${returned.endpoint}`)
+          await api.post(`/meeting-requests/${id}/${action}`)
         } catch {
           setRequest(saved)
-          setError('اصلاحات ذخیره شد. وضعیت ارسال مجدد را در صفحهٔ درخواست بررسی کنید.')
+          setError('تغییرات ذخیره شد. وضعیت ارسال را در صفحهٔ درخواست بررسی کنید.')
           return
         }
       }
@@ -267,7 +228,7 @@ export function EditRequestPage({
       <PageHeader
         eyebrow={request ? requestReference(request) : undefined}
         title="ویرایش و اصلاح درخواست جلسه"
-        description="اصلاح مشخصات اداری، زمان پیشنهادی، محل برگزاری و فهرست اعضای نامزدشده"
+        description="اصلاح مشخصات اداری، زمان پیشنهادی، محل برگزاری و فهرست اشتراک‌کنندگان پیشنهادی"
         action={
           <Button
             variant="outline"
@@ -441,88 +402,22 @@ export function EditRequestPage({
 
                 <div className="space-y-1.5">
                   <label className="font-bold text-foreground block">محل پیشنهادی برگزاری</label>
-                  {request?.flow_type === 'INTERNAL_DIRECTORATE' || isMultiDirectorate ? (
-                    <ProposedLocationField
-                      value={form.proposed_location}
-                      venues={venues}
-                      onChange={(value) => setForm({ ...form, proposed_location: value })}
-                    />
-                  ) : <Input
+                  <ProposedLocationField
                     value={form.proposed_location}
-                    onChange={(e) => setForm({ ...form, proposed_location: e.target.value })}
-                    placeholder="اتاق جلسات، تالار کنفرانس..."
-                    className="h-9.5 text-xs rounded-xl"
-                  />}
+                    venues={venues}
+                    onChange={(value) => setForm({ ...form, proposed_location: value })}
+                  />
                 </div>
               </CardContent>
             </Card>
 
-            {/* Participants Card */}
-            <Card className="border border-border/70 shadow-xs">
-              <CardHeader className="p-4 sm:p-5 border-b border-border/60">
-                <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                  {hasDestinations ? 'اشتراک‌کنندگان پیشنهادی' : 'اعضای نامزدشده از سوی ریاست درخواست‌کننده'}
-                </h3>
-              </CardHeader>
-
-              <CardContent className="p-4 sm:p-5 space-y-3 text-xs">
-                {isMultiDirectorate ? (
-                  <ParticipantPicker
-                    employees={multiEmployees}
-                    selectedIds={form.participant_ids}
-                    onChange={ids => setForm(previous => ({ ...previous, participant_ids: ids }))}
-                    placeholder="انتخاب اشتراک‌کنندگان پیشنهادی..."
-                    searchPlaceholder="جستجو با نام کارمند، ریاست یا شمارهٔ کارمندی..."
-                    emptyMessage="کارمندی با این مشخصات در ریاست‌های انتخاب‌شده یافت نشد."
-                  />
-                ) : selectableEmployees.length === 0 ? (
-                  <p className="text-xs text-muted-foreground py-2">
-                    {isInterDirectorate
-                      ? 'کارمندی از دو ریاست برای انتخاب یافت نشد.'
-                      : 'کارمندی در این واحد سازمانی برای انتخاب یافت نشد.'}
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {selectableEmployees.map((emp) => {
-                      const isSelected = form.participant_ids.includes(emp.id)
-                      return (
-                        <div
-                          key={emp.id}
-                          onClick={() => toggleParticipant(emp.id)}
-                          className={`flex items-center justify-between p-3 rounded-xl border cursor-pointer transition-all ${
-                            isSelected
-                              ? 'bg-primary/10 border-primary/40 text-primary shadow-xs'
-                              : 'bg-card border-border/70 hover:border-border text-foreground'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold text-[10px] shrink-0">
-                              {emp.full_name?.charAt(0) || 'ک'}
-                            </div>
-                            <div className="min-w-0">
-                              <strong className="text-xs font-semibold block truncate">
-                                {emp.full_name}
-                              </strong>
-                              <span className="text-[10px] text-muted-foreground block truncate">
-                                {emp.position?.title || 'کارمند'} • {emp.unit?.name || ''}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div
-                            className={`size-4 rounded-full border flex items-center justify-center ${
-                              isSelected ? 'bg-primary border-primary text-white' : 'border-border'
-                            }`}
-                          >
-                            {isSelected && <CheckCircle2 className="size-3" />}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+            <ProposedParticipantsCard
+              hasRequester={Boolean(requesterUnitId)}
+              employees={selectableEmployees}
+              selectedIds={form.participant_ids}
+              onChange={ids => setForm(previous => ({ ...previous, participant_ids: ids }))}
+              disabled={busy}
+            />
           </section>
 
           {/* Sidebar Column */}
@@ -543,7 +438,7 @@ export function EditRequestPage({
                 <span>{busy ? 'در حال ذخیره…' : saveLabel}</span>
               </Button>
 
-              {(!hasDestinations || (returned && canResubmit && !requiresReapproval)) && (
+              {showSendAction && (
                 <Button
                   variant="outline"
                   disabled={busy || !form.subject.trim()}

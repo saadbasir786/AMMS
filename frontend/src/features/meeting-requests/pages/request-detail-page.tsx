@@ -148,6 +148,7 @@ export function RequestDetailPage({
         purposeLabels={purposeLabels}
         priorityLabels={priorityLabels}
         onAction={handleAction}
+        canSubmitDraft={capabilities?.submit === true}
         canResubmit={capabilities?.resubmit === true}
         canIssueMeeting={capabilities?.bilateral_scheduling?.finalize === true}
         canManageParticipants={Object.values(capabilities?.bilateral_scheduling?.sides || {}).some((side) => side.nominate || side.confirm)}

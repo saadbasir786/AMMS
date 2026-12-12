@@ -45,9 +45,10 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $uri = "/api/meeting-requests/{$requestId}";
         $changes = ['subject' => 'عنوان اصلاح‌شده', 'participant_ids' => [$participant->id]];
 
-        $this->getJson("{$uri}/action-capabilities")->assertOk()->assertJsonPath('data.edit', true);
+        $this->getJson("{$uri}/action-capabilities")->assertOk()
+            ->assertJsonPath('data.edit', true)->assertJsonPath('data.submit', true);
         $this->actingAs($target, 'sanctum')->getJson("{$uri}/action-capabilities")
-            ->assertOk()->assertJsonPath('data.edit', false);
+            ->assertOk()->assertJsonPath('data.edit', false)->assertJsonPath('data.submit', false);
         $this->putJson($uri, $changes)->assertForbidden();
         $this->actingAs($outsider, 'sanctum')->getJson("{$uri}/action-capabilities")->assertForbidden();
         $this->putJson($uri, $changes)->assertForbidden();
@@ -67,7 +68,8 @@ class InterDirectorateMeetingRequestTest extends TestCase
 
         $this->postJson("{$uri}/submit-inter-directorate")
             ->assertOk()->assertJsonPath('data.status', 'PENDING_REQUESTER_APPROVAL');
-        $this->getJson("{$uri}/action-capabilities")->assertOk()->assertJsonPath('data.edit', false);
+        $this->getJson("{$uri}/action-capabilities")->assertOk()
+            ->assertJsonPath('data.edit', false)->assertJsonPath('data.submit', false);
         $this->putJson($uri, ['subject' => 'تغییر پس از ارسال'])->assertForbidden();
     }
 
@@ -179,7 +181,8 @@ class InterDirectorateMeetingRequestTest extends TestCase
             ->assertOk()->assertJsonPath('data.edit', false)->assertJsonPath('data.resubmit', false);
         $this->postJson("{$uri}/resubmit-to-target")->assertForbidden();
         $this->actingAs($techExec, 'sanctum')->getJson("{$uri}/action-capabilities")
-            ->assertOk()->assertJsonPath('data.edit', true)->assertJsonPath('data.resubmit', true);
+            ->assertOk()->assertJsonPath('data.edit', true)->assertJsonPath('data.resubmit', true)
+            ->assertJsonPath('data.submit', false);
         $this->putJson($uri, ['description' => 'شرح هزینه تکمیل شد.'])
             ->assertOk()->assertJsonPath('data.status', 'RETURNED_BY_TARGET');
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/resubmit-to-target")->assertOk()->assertJsonPath('data.status', 'UNDER_TARGET_REVIEW');

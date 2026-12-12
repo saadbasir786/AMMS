@@ -9,7 +9,6 @@ import {
   AlertCircle,
   FileText,
   Loader2,
-  Users2,
   ShieldCheck
 } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
@@ -28,7 +27,7 @@ import { TargetDirectoratesField } from './target-directorates-field'
 import { participatingEmployees } from '../lib/participating-employees'
 import { MultiCalendarDatePicker } from '@/components/ui/multi-calendar-date-picker'
 import { TimePicker } from '@/components/ui/time-picker'
-import { ParticipantPicker } from '@/shared/components'
+import { ProposedParticipantsCard } from './proposed-participants-card'
 import { isFormalGovernanceUnit } from '@/features/organization'
 import { cn } from '@/lib/utils'
 import { ProposedLocationField, type ActiveVenueOption } from './proposed-location-field'
@@ -144,13 +143,11 @@ export function MeetingRequestForm({
     target: MeetingFormValues['target_unit_id'],
     targets: MeetingFormValues['target_unit_ids'],
   ) => {
-    if (!requester) return []
-    if (!includesDestinationStaff) {
-      return employees.filter(employee => employee.unit_scope_ids?.includes(Number(requester)))
-    }
-    const targetIds = isInterDirectorate ? (target ? [Number(target)] : []) : targets || []
+    let targetIds: number[] = []
+    if (isInterDirectorate && target) targetIds = [Number(target)]
+    if (mode === 'multi-directorate') targetIds = targets ?? []
     return participatingEmployees(employees, units, Number(requester), targetIds)
-  }, [employees, units, isInterDirectorate, includesDestinationStaff])
+  }, [employees, units, isInterDirectorate, mode])
 
   const eligibleEmployees = useMemo(
     () => getEligibleEmployees(form.requesting_unit_id, form.target_unit_id, form.target_unit_ids),
@@ -508,41 +505,13 @@ export function MeetingRequestForm({
         </CardContent>
       </Card>
 
-      {/* Section 3: Participants */}
-      <Card className="border border-border/70 shadow-xs">
-        <CardHeader className="p-3.5 sm:p-4 border-b border-border/60">
-          <div className="flex items-center gap-2">
-            <div className="size-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
-              <Users2 className="size-4" />
-            </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-bold text-foreground">اشتراک‌کنندگان پیشنهادی</h3>
-              <p className="text-[11px] text-muted-foreground">
-                {includesDestinationStaff
-                  ? 'کارمندان فعال ریاست درخواست‌کننده و ریاست‌های مقصد انتخاب‌شده را پیشنهاد کنید.'
-                  : 'انتخاب اعضای مدنظر ریاست از میان کارمندان فعال'}
-              </p>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="p-3.5 sm:p-4">
-          {form.requesting_unit_id ? (
-            <ParticipantPicker
-              employees={eligibleEmployees}
-              selectedIds={form.participant_ids}
-              onChange={(ids) => handleFieldChange('participant_ids', ids)}
-              placeholder={includesDestinationStaff ? 'انتخاب اشتراک‌کنندگان پیشنهادی...' : 'انتخاب یا جستجوی کارمندان ریاست...'}
-              searchPlaceholder={includesDestinationStaff ? 'جستجو با نام کارمند، ریاست یا شمارهٔ کارمندی...' : 'جستجوی کارمند بر اساس نام، دیپارتمنت یا شماره کارمندی...'}
-              emptyMessage={includesDestinationStaff ? 'کارمندی با این مشخصات در ریاست‌های انتخاب‌شده یافت نشد.' : undefined}
-            />
-          ) : (
-            <div className="p-6 text-center text-xs text-muted-foreground border border-dashed rounded-xl space-y-1">
-              <Building2 className="size-5 mx-auto text-muted-foreground/60" />
-              <p>برای انتخاب اشتراک‌کنندگان، ابتدا ریاست درخواست‌کننده را مشخص نمایید.</p>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <ProposedParticipantsCard
+        hasRequester={Boolean(form.requesting_unit_id)}
+        employees={eligibleEmployees}
+        selectedIds={form.participant_ids}
+        onChange={ids => handleFieldChange('participant_ids', ids)}
+        disabled={submittingAction !== null}
+      />
 
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
