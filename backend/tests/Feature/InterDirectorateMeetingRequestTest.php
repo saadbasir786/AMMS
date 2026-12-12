@@ -154,8 +154,17 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $this->actingAs($financeExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-review")->assertOk();
         $this->actingAs($financeDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-return", ['reason' => 'لطفاً سند هزینه اضافه شود.'])->assertOk()->assertJsonPath('data.status', 'RETURNED_BY_TARGET');
         $this->actingAs($financeDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-approve")->assertStatus(422)->assertJsonPath('code', 'REQUEST_NOT_AVAILABLE_TO_TARGET');
+        $uri = "/api/meeting-requests/{$request->id}";
+        $this->actingAs($financeExec, 'sanctum')->getJson("{$uri}/action-capabilities")
+            ->assertOk()->assertJsonPath('data.edit', false)->assertJsonPath('data.resubmit', false);
+        $this->postJson("{$uri}/resubmit-to-target")->assertForbidden();
+        $this->actingAs($techExec, 'sanctum')->getJson("{$uri}/action-capabilities")
+            ->assertOk()->assertJsonPath('data.edit', true)->assertJsonPath('data.resubmit', true);
+        $this->putJson($uri, ['description' => 'شرح هزینه تکمیل شد.'])
+            ->assertOk()->assertJsonPath('data.status', 'RETURNED_BY_TARGET');
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/resubmit-to-target")->assertOk()->assertJsonPath('data.status', 'UNDER_TARGET_REVIEW');
         $this->assertDatabaseHas('meeting_request_actions', ['meeting_request_id' => $request->id, 'action' => 'TARGET_RESUBMITTED']);
+        $this->getJson("{$uri}/action-capabilities")->assertOk()->assertJsonPath('data.resubmit', false);
     }
 
     public function test_opposite_side_cannot_nominate_requester_participant_and_third_directorate_is_rejected(): void

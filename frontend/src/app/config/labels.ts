@@ -52,6 +52,11 @@ export const statusLabels: Record<string, string> = {
 }
 
 export const meetingActionLabels: Record<string, string> = {
+  REQUESTER_RETURNED: 'رئیس ریاست درخواست‌کننده درخواست را برای اصلاح برگشت داد',
+  REQUESTER_RESUBMITTED: 'درخواست اصلاح‌شده دوباره برای تأیید ریاست درخواست‌کننده ارسال شد',
+  TARGET_RETURNED: 'ریاست مقصد درخواست را برای وضاحت برگشت داد',
+  TARGET_RESUBMITTED: 'درخواست اصلاح‌شده دوباره به ریاست مقصد ارسال شد',
+  MATERIAL_CHANGE_REQUIRES_REAPPROVAL: 'به دلیل تغییر موضوع یا هدف، درخواست دوباره برای تأیید ریاست درخواست‌کننده ارسال شد',
   PARTICIPANT_CHANGE_CASE_CREATED: '\u067e\u0631\u0648\u0646\u062f\u0647 \u0631\u0633\u0645\u06cc \u062a\u063a\u06cc\u06cc\u0631 \u0627\u0639\u0636\u0627 \u0627\u06cc\u062c\u0627\u062f \u0634\u062f',
   PARTICIPANT_CHANGE_UPDATED: '\u067e\u06cc\u0634\u200c\u0646\u0648\u06cc\u0633 \u062a\u063a\u06cc\u06cc\u0631 \u0627\u0639\u0636\u0627 \u0648\u06cc\u0631\u0627\u06cc\u0634 \u0634\u062f',
   PARTICIPANT_CHANGE_ITEM_DELETED: '\u06cc\u06a9 \u062a\u063a\u06cc\u06cc\u0631 \u067e\u06cc\u0634\u0646\u0647\u0627\u062f\u06cc \u0627\u0632 \u067e\u06cc\u0634\u200c\u0646\u0648\u06cc\u0633 \u062d\u0630\u0641 \u0634\u062f',

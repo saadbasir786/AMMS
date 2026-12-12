@@ -18,6 +18,8 @@ import { TimePicker } from '@/components/ui/time-picker'
 import { api, apiData } from '@/lib/api-client'
 import { fetchAllPages } from '@/lib/fetch-all-pages'
 import { RequestActionsPanel } from '../components/request-actions-panel'
+import { RequestReturnNotice } from '../components/request-return-notice'
+import { interDirectorateReturn } from '../lib/inter-directorate-return'
 import { fetchMeetingRequestActionCapabilities } from '../lib/request-capabilities'
 import { ProposedLocationField, type ActiveVenueOption } from '../components/proposed-location-field'
 import { SchedulingStageBar } from '@/features/scheduling/components/scheduling-stage-bar'
@@ -65,6 +67,7 @@ export function EditRequestPage({
   const [venues, setVenues] = useState<ActiveVenueOption[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [canResubmit, setCanResubmit] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const [form, setForm] = useState({
@@ -85,6 +88,7 @@ export function EditRequestPage({
     setLoading(true)
     setError(null)
     setRequest(null)
+    setCanResubmit(false)
 
     async function loadForm(requestId: string) {
       try {
@@ -98,6 +102,7 @@ export function EditRequestPage({
             setError('ویرایش این درخواست برای شما در دسترس نیست.')
             return
           }
+          setCanResubmit(capabilities.resubmit)
         }
 
         const [unitsRes, empRes, venueRes] = await Promise.all([
@@ -135,7 +140,12 @@ export function EditRequestPage({
   }, [id])
 
   const isInterDirectorate = request?.flow_type === 'INTER_DIRECTORATE'
-  const saveLabel = isInterDirectorate && request.status !== 'DRAFT'
+  const returned = interDirectorateReturn(request)
+  const requiresReapproval = returned && request.status === 'RETURNED_BY_TARGET'
+    && (form.subject.trim() !== request.subject || form.purpose !== request.purpose)
+  const saveLabel = requiresReapproval
+    ? 'ذخیره و ارسال برای تأیید مجدد رئیس ریاست درخواست‌کننده'
+    : returned
     ? 'ذخیره تغییرات'
     : 'ذخیره تغییرات پیش‌نویس'
   const requesterUnitId = Number(request?.requesting_unit_id)
@@ -191,16 +201,26 @@ export function EditRequestPage({
       const initialParticipantIds = proposedParticipantIds(request.participants)
       const participantsChanged = participant_ids.length !== initialParticipantIds.length
         || participant_ids.some((id) => !initialParticipantIds.includes(id))
-      await api.put(`/meeting-requests/${id}`, {
+      const saved = apiData(await api.put(`/meeting-requests/${id}`, {
         ...fields,
         preferred_date: fields.preferred_date || null,
         preferred_start_time: fields.preferred_start_time || null,
         estimated_duration_minutes: fields.estimated_duration_minutes === '' ? null : fields.estimated_duration_minutes,
         ...(!isInterDirectorate || participantsChanged ? { participant_ids } : {}),
-      })
+      }))
 
       if (submitForReview && !isInterDirectorate) {
         await api.post(`/meeting-requests/${id}/submit`)
+      }
+      // A material correction after a target return already starts requester reapproval.
+      if (submitForReview && returned && canResubmit && saved.status === request.status) {
+        try {
+          await api.post(`/meeting-requests/${id}/${returned.endpoint}`)
+        } catch {
+          setRequest(saved)
+          setError('اصلاحات ذخیره شد. وضعیت ارسال مجدد را در صفحهٔ درخواست بررسی کنید.')
+          return
+        }
       }
       navigate(`/meeting-requests/${id}`)
     } catch (err: any) {
@@ -459,6 +479,12 @@ export function EditRequestPage({
           {/* Sidebar Column */}
           <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
             <RequestActionsPanel>
+              {returned && <RequestReturnNotice {...returned} />}
+              {returned && request.status === 'RETURNED_BY_TARGET' && (
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  اگر موضوع یا هدف جلسه را تغییر دهید، با ذخیرهٔ اصلاحات درخواست برای تأیید مجدد به رئیس ریاست درخواست‌کننده می‌رود.
+                </p>
+              )}
               <Button
                 disabled={busy || !form.subject.trim()}
                 onClick={() => handleSave()}
@@ -468,14 +494,14 @@ export function EditRequestPage({
                 <span>{busy ? 'در حال ذخیره…' : saveLabel}</span>
               </Button>
 
-              {!isInterDirectorate && (
+              {(!isInterDirectorate || (returned && canResubmit && !requiresReapproval)) && (
                 <Button
                   variant="outline"
                   disabled={busy || !form.subject.trim()}
                   onClick={() => handleSave(true)}
                   className="w-full h-9.5 text-xs font-semibold rounded-xl text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20"
                 >
-                  <span>ذخیره و ارسال برای بررسی</span>
+                  <span>{returned ? `ذخیره و ارسال مجدد به ${returned.destination}` : 'ذخیره و ارسال برای بررسی'}</span>
                 </Button>
               )}
 

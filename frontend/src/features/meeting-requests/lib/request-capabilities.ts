@@ -2,6 +2,7 @@ import { api, apiData } from '@/lib/api-client'
 
 export type MeetingRequestActionCapabilities = {
   edit: boolean
+  resubmit: boolean
   submit: boolean
   approve: boolean
   approve_with_delegation: boolean

@@ -176,7 +176,8 @@ export function RequestDetailPage({
         purposeLabels={purposeLabels}
         priorityLabels={priorityLabels}
         onAction={handleAction}
-        onEditDraft={request.status === 'DRAFT' && capabilities?.edit
+        canResubmit={capabilities?.resubmit === true}
+        onEdit={capabilities?.edit
           ? () => navigate(`/meeting-requests/${request.id}/edit`)
           : undefined}
       />
@@ -383,6 +384,7 @@ export function RequestDetailPage({
             request={request}
             capabilities={capabilities || {
               edit: false,
+              resubmit: false,
               submit: false,
               approve: false,
               approve_with_delegation: false,

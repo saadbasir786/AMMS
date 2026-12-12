@@ -34,6 +34,8 @@ class InterDirectorateRequesterResubmitAuditTest extends TestCase
         ])->assertCreated();
 
         $request = MeetingRequest::latest('id')->firstOrFail();
+        $capabilities = "/api/meeting-requests/{$request->id}/action-capabilities";
+        $this->getJson($capabilities)->assertOk()->assertJsonPath('data.resubmit', false);
         $this->actingAs($techExec, 'sanctum')
             ->postJson("/api/meeting-requests/{$request->id}/submit-inter-directorate")
             ->assertOk()->assertJsonPath('data.status', 'PENDING_REQUESTER_APPROVAL');
@@ -41,6 +43,10 @@ class InterDirectorateRequesterResubmitAuditTest extends TestCase
         $this->actingAs($techDirector, 'sanctum')
             ->postJson("/api/meeting-requests/{$request->id}/requester-return", ['reason' => 'شرح درخواست تکمیل شود.'])
             ->assertOk()->assertJsonPath('data.status', 'RETURNED_TO_REQUESTER');
+
+        $this->getJson($capabilities)->assertOk()->assertJsonPath('data.resubmit', false);
+        $this->actingAs($techExec, 'sanctum')->getJson($capabilities)
+            ->assertOk()->assertJsonPath('data.edit', true)->assertJsonPath('data.resubmit', true);
 
         $this->actingAs($techExec, 'sanctum')
             ->putJson("/api/meeting-requests/{$request->id}", [
@@ -52,6 +58,8 @@ class InterDirectorateRequesterResubmitAuditTest extends TestCase
         $this->actingAs($techExec, 'sanctum')
             ->postJson("/api/meeting-requests/{$request->id}/resubmit-requester")
             ->assertOk()->assertJsonPath('data.status', 'PENDING_REQUESTER_APPROVAL');
+
+        $this->getJson($capabilities)->assertOk()->assertJsonPath('data.resubmit', false);
 
         $this->assertDatabaseHas('meeting_request_actions', [
             'meeting_request_id' => $request->id,

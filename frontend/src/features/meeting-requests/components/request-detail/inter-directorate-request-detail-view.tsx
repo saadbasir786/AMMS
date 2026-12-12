@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Building2, CalendarDays, Paperclip, Users } from 'lucide-react'
+import { Building2, CalendarDays, Users } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,8 +9,10 @@ import { ConfirmDialog } from '@/components/amms/confirm-dialog'
 import { DetailSummaryCard } from '@/components/amms/detail-summary-card'
 import { requestReference } from '../../lib/create-request-options'
 import { WorkflowTimeline } from '@/components/amms/workflow-timeline'
-import { meetingActionLabel } from '@/app/config/labels'
+import { meetingActionLabel, statusLabels } from '@/app/config/labels'
 import { RequestActionsPanel, RequestDraftActions } from '../request-actions-panel'
+import { RequestReturnNotice } from '../request-return-notice'
+import { interDirectorateReturn } from '../../lib/inter-directorate-return'
 
 export function InterDirectorateRequestDetailView({
   request,
@@ -23,7 +25,8 @@ export function InterDirectorateRequestDetailView({
   purposeLabels,
   priorityLabels,
   onAction,
-  onEditDraft,
+  canResubmit,
+  onEdit,
 }: {
   request: any
   requester: any
@@ -35,13 +38,15 @@ export function InterDirectorateRequestDetailView({
   purposeLabels: Record<string, string>
   priorityLabels: Record<string, string>
   onAction: (url: string, body?: any) => Promise<void>
-  onEditDraft?: () => void
+  canResubmit: boolean
+  onEdit?: () => void
 }) {
   const [reason, setReason] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [confirmAction, setConfirmAction] = useState<null | {url: string; label: string; destructive?: boolean; body?: any}>(null)
   const nominations = (request.nominations || []).filter((n: any) => n.participant_stage === 'FINAL')
+  const returned = interDirectorateReturn(request)
 
   const run = async (url: string, body?: any) => {
     setBusyAction(url)
@@ -49,15 +54,17 @@ export function InterDirectorateRequestDetailView({
     try {
       await onAction(url, body)
       setReason('')
+      return true
     } catch (e: any) {
       setError(e?.response?.data?.message || e?.response?.data?.error?.message || 'عملیات انجام نشد.')
-      throw e
+      return false
     } finally {
       setBusyAction(null)
     }
   }
 
   const summaryItems = [
+    { label: 'وضعیت درخواست', value: statusLabels[request.status] || '—' },
     { label: 'ریاست درخواست‌کننده', value: requester?.unit?.name || request.requesting_unit?.name || '—' },
     { label: 'ریاست مقصد', value: target?.unit?.name || '—' },
     { label: 'هدف جلسه', value: purposeLabels[request.purpose] || request.purpose || '—' },
@@ -80,12 +87,24 @@ export function InterDirectorateRequestDetailView({
       return (
         <RequestDraftActions
           onSubmit={canRequesterExec ? () => run('submit-inter-directorate') : undefined}
-          onEdit={onEditDraft}
+          onEdit={onEdit}
           submitLabel="ارسال برای تأیید داخلی"
           submitting={busyAction === 'submit-inter-directorate'}
           busy={!!busyAction}
         />
       )
+    }
+    if (returned) {
+      return <>
+        <RequestReturnNotice {...returned} />
+        <RequestDraftActions
+          onEdit={onEdit}
+          onSubmit={canResubmit ? () => run(returned.endpoint) : undefined}
+          submitLabel={`ارسال مجدد به ${returned.destination}`}
+          submitting={busyAction === returned.endpoint}
+          busy={!!busyAction}
+        />
+      </>
     }
     if (request.status === 'PENDING_REQUESTER_APPROVAL' && canRequesterDirector) {
       return <>
@@ -165,7 +184,6 @@ export function InterDirectorateRequestDetailView({
       <RequestActionsPanel>
         {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
         {renderActionButtons()}
-        {['RETURNED_TO_REQUESTER','RETURNED_BY_TARGET'].includes(request.status) && canRequesterExec ? <p className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground"><Paperclip className="size-4" /> اصلاح و ادامهٔ گردش کار از پنل جزئیات انجام می‌شود.</p> : null}
         {request.meeting ? <Button asChild variant="outline" className="w-full"><a href={`/meetings/${request.meeting.id}`}>مشاهدهٔ جلسهٔ رسمی</a></Button> : null}
       </RequestActionsPanel>
       <WorkflowTimeline title="خط زمانی دوطرفه" items={timelineItems} />
@@ -181,8 +199,7 @@ export function InterDirectorateRequestDetailView({
       onConfirm={async () => {
         if (!confirmAction) return
         const current = confirmAction
-        await run(current.url, current.body)
-        setConfirmAction(null)
+        return run(current.url, current.body)
       }}
     />
   </div>

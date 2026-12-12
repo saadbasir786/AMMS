@@ -21,12 +21,17 @@ class MeetingRequestActionCapabilities
         $gate = Gate::forUser($actor);
         $isInternal = $request->flow_type === 'INTERNAL_DIRECTORATE';
 
+        $canEdit = match ($request->flow_type) {
+            'INTERNAL_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('update', $request)),
+            'INTER_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('interDirectorateRequesterEdit', $request)),
+            default => false,
+        };
+
         return [
-            'edit' => match ($request->flow_type) {
-                'INTERNAL_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('update', $request)),
-                'INTER_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('interDirectorateRequesterEdit', $request)),
-                default => false,
-            },
+            'edit' => $canEdit,
+            'resubmit' => $canEdit && $request->flow_type === 'INTER_DIRECTORATE'
+                && in_array($request->status, ['RETURNED_TO_REQUESTER', 'RETURNED_BY_TARGET'], true)
+                && $actor->can('meeting-request.resubmit'),
             'submit' => $isInternal && $this->allows(fn (): bool => $gate->allows('submit', $request)),
             'approve' => $isInternal && $this->allows(fn (): bool => $gate->allows('approveInternal', $request)),
             'approve_with_delegation' => $isInternal
