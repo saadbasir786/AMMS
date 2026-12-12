@@ -17,6 +17,8 @@ use Tests\TestCase;
 
 final class ReportingTest extends TestCase
 {
+    private const FIXTURE_NOW = '2026-09-07T10:00:00+00:00';
+
     private array $fixture;
     private ReportingQueryService $service;
     private ReportingScopeResolver $scope;
@@ -32,9 +34,10 @@ final class ReportingTest extends TestCase
 
         $this->originalSqliteDatabase = config('database.connections.sqlite.database');
         $this->originalDefaultConnection = config('database.default');
-        $this->fixturePath = dirname(__DIR__, 3).'/flow14_canonical_fixture.json';
         $this->fixtureDatabasePath = storage_path('framework/testing/flow14-'.getmypid().'-'.bin2hex(random_bytes(6)).'.sqlite');
+        $this->fixturePath = $this->fixtureDatabasePath.'.json';
 
+        $this->travelTo(self::FIXTURE_NOW);
         $this->regenerateCanonicalFixture();
 
         config([
@@ -189,6 +192,9 @@ final class ReportingTest extends TestCase
             'APP_KEY' => (string) (config('app.key') ?: 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='),
             'DB_CONNECTION' => 'sqlite',
             'DB_DATABASE' => $this->fixtureDatabasePath,
+            'DB_URL' => '',
+            'FLOW14_FIXTURE_NOW' => self::FIXTURE_NOW,
+            'FLOW14_FIXTURE_PATH' => $this->fixturePath,
             'CACHE_STORE' => 'array',
             'SESSION_DRIVER' => 'array',
             'QUEUE_CONNECTION' => 'sync',
