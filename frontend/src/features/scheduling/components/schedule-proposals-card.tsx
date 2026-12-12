@@ -2,12 +2,10 @@ import React, { useState } from 'react'
 import {
   CalendarDays,
   Clock3,
-  MapPin,
   CheckCircle2,
+  Pencil,
   Plus,
   Send,
-  Building2,
-  MessageSquare,
   Sparkles
 } from 'lucide-react'
 import { Card, CardHeader, CardContent } from '@/components/ui/card'
@@ -17,22 +15,15 @@ import { Badge } from '@/components/ui/badge'
 import { MultiCalendarDatePicker } from '@/components/ui/multi-calendar-date-picker'
 import { TimePicker } from '@/components/ui/time-picker'
 import { formatSolarDate } from '@/lib/calendar-utils'
-
-type ScheduleProposal = {
-  id: number
-  proposed_by_unit_id?: number
-  proposed_by_unit?: { id: number; name: string }
-  meeting_date: string
-  start_time: string
-  end_time?: string
-  location?: string
-  comment?: string
-  status: 'PROPOSED' | 'ACCEPTED' | 'SUPERSEDED' | 'COUNTER_PROPOSED' | string
-  created_at?: string
-}
+import {
+  initialProposal, proposalEndTime, proposalProblem, replyProposal,
+  type InitialSchedule, type ProposalDraft, type ScheduleProposal,
+} from '../lib/bilateral-proposal'
 
 type ScheduleProposalsCardProps = {
   proposals: ScheduleProposal[]
+  bilateralRequest?: InitialSchedule
+  venueLookupFailed?: boolean
   canPropose: boolean
   canAccept: boolean
   canAcceptFromUnit?: (proposerId?: number) => boolean
@@ -40,21 +31,14 @@ type ScheduleProposalsCardProps = {
   units?: Array<{ id: number; name: string; organizational_unit_id?: number }>
   venues?: Array<{ id: number; name: string; location_details?: string | null }>
   busy: boolean
-  onPropose: (data: {
-    proposed_by_unit_id: number | string
-    meeting_date: string
-    start_time: string
-    end_time: string
-    location: string
-    venue_type?: string
-    venue_id?: number | string | null
-    comment: string
-  }) => Promise<void>
+  onPropose: (data: ProposalDraft) => Promise<boolean>
   onAccept: (proposalId: number) => Promise<void>
 }
 
 export function ScheduleProposalsCard({
   proposals,
+  bilateralRequest,
+  venueLookupFailed,
   canPropose,
   canAccept,
   canAcceptFromUnit,
@@ -65,42 +49,59 @@ export function ScheduleProposalsCard({
   onAccept,
   venues = [],
 }: ScheduleProposalsCardProps) {
-  const [showForm, setShowForm] = useState(false)
-  const [formData, setFormData] = useState({
+  const initial = bilateralRequest && proposals.length === 0 ? initialProposal(bilateralRequest, venues) : null
+  const canSendInitial = initial && canPropose && units.some(unit => Number(unit.id) === initial.proposed_by_unit_id)
+  const initialProblem = initial ? proposalProblem(initial, venues) : ''
+  const checkLocation = venueLookupFailed && initial?.venue_type === 'EXTERNAL_LOCATION' && !!initial.location
+  const active = proposals.find(p => p.status === 'PROPOSED' || p.status === 'COUNTER_PROPOSED')
+  const opposite = units.find(unit => Number(unit.id) !== Number(active?.proposed_by_unit_id))
+  const replyUnit = opposite ?? units[0]
+  const isCounter = !!(bilateralRequest && active && opposite)
+  const [showForm, setShowForm] = useState(Boolean(canSendInitial && (initialProblem || checkLocation)))
+  const [formData, setFormData] = useState<ProposalDraft>(() => initial ?? {
     proposed_by_unit_id: userUnitId || (units[0]?.id ?? ''),
     meeting_date: '',
     start_time: '09:00',
     end_time: '10:00',
     location: '',
     venue_type: 'EXTERNAL_LOCATION',
-    venue_id: null as number | null,
+    venue_id: null,
     comment: '',
   })
+  const problem = bilateralRequest ? proposalProblem(formData, venues) : ''
+  const openEditor = (values: ProposalDraft) => {
+    setFormData(values)
+    setShowForm(true)
+  }
+  const changeStartTime = (start_time: string) => {
+    const duration = bilateralRequest?.estimated_duration_minutes
+    const useEstimate = initial && (!formData.end_time || formData.end_time === proposalEndTime(formData.start_time, duration))
+    setFormData({ ...formData, start_time, end_time: useEstimate ? proposalEndTime(start_time, duration) : formData.end_time })
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!formData.meeting_date || !formData.start_time) return
-    await onPropose(formData)
-    setShowForm(false)
-    setFormData((prev) => ({ ...prev, comment: '', location: '' }))
+    if (busy || !canPropose || problem || !formData.meeting_date || !formData.start_time) return
+    if (await onPropose(formData)) setShowForm(false)
   }
 
-  const activeProposal = proposals.find((p) => p.status === 'ACCEPTED') || proposals[0]
-
   return (
-    <Card className="border border-border/70 shadow-xs overflow-hidden" dir="rtl">
-      <CardHeader className="p-4 sm:p-5 border-b border-border/60 flex flex-row items-center justify-between">
+    <Card className="rounded-2xl border border-border/70 shadow-xs overflow-hidden" dir="rtl">
+      <CardHeader className="p-4 sm:p-5 border-b border-border/60 flex flex-row flex-wrap gap-3 items-center justify-between">
         <div className="space-y-0.5">
           <h3 className="text-xs sm:text-sm font-bold text-foreground flex items-center gap-2">
             <CalendarDays className="size-4 text-primary" />
-            <span>تاریخچه و مذاکره پیشنهادهای زمان‌بندی</span>
+            <span>{initial ? 'پیشنهاد اولیهٔ ریاست درخواست‌کننده' : 'تاریخچه و مذاکرهٔ پیشنهادهای زمان‌بندی'}</span>
           </h3>
           <p className="text-[11px] text-muted-foreground">
-            پیشنهادهای ثبت‌شده توسط طرفین جلسه به ترتیب تاریخی و با حفظ سوابق
+            {initial
+              ? canSendInitial ? 'زمان و محل ثبت‌شده در درخواست را بررسی و برای ریاست مقصد ارسال کنید.'
+                : 'در انتظار ارسال پیشنهاد رسمی از سوی ریاست درخواست‌کننده'
+              : 'پیشنهادهای ثبت‌شده توسط طرفین جلسه به ترتیب تاریخی و با حفظ سوابق'}
           </p>
         </div>
 
-        {canPropose && !showForm && (
+        {!bilateralRequest && canPropose && !showForm && (
           <Button
             size="sm"
             onClick={() => setShowForm(true)}
@@ -113,6 +114,40 @@ export function ScheduleProposalsCard({
       </CardHeader>
 
       <CardContent className="p-4 sm:p-5 space-y-4">
+        {initial && (
+          <div className="space-y-4">
+            <dl className="grid gap-3 rounded-xl border border-border/60 bg-muted/30 p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                ['تاریخ جلسه', initial.meeting_date ? formatSolarDate(initial.meeting_date) : 'تعیین نشده'],
+                ['ساعت آغاز', initial.start_time],
+                ['ساعت پایان', initial.end_time],
+                ['مدت جلسه', bilateralRequest?.estimated_duration_minutes ? `${bilateralRequest.estimated_duration_minutes} دقیقه` : ''],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="mt-1.5 font-semibold">{value || 'تعیین نشده'}</dd>
+                </div>
+              ))}
+              <div className="col-span-full border-t border-border/60 pt-3">
+                <dt className="text-muted-foreground">محل جلسه</dt>
+                <dd className="mt-1.5 break-words font-semibold">{initial.location || 'تعیین نشده'}</dd>
+              </div>
+            </dl>
+            {canSendInitial && !showForm && (
+              <div className="flex flex-wrap gap-2">
+                {!initialProblem && !checkLocation && (
+                  <Button type="button" disabled={busy} onClick={() => onPropose(initial)}>
+                    <Send className="size-4" />ارسال همین پیشنهاد
+                  </Button>
+                )}
+                <Button type="button" disabled={busy} variant={initialProblem || checkLocation ? 'default' : 'outline'}
+                  onClick={() => openEditor(initial)}>
+                  <Pencil className="size-4" />{initialProblem ? 'تکمیل پیشنهاد' : 'اصلاح پیشنهاد'}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {/* Proposal Creation Form */}
         {showForm && (
           <form
@@ -122,10 +157,11 @@ export function ScheduleProposalsCard({
             <div className="flex items-center justify-between border-b border-border/50 pb-2">
               <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 <Sparkles className="size-3.5 text-primary" />
-                <span>ثبت پیشنهاد جدید تاریخ، ساعت و مکان</span>
+                <span>{isCounter ? 'پیشنهاد متقابل زمان و محل جلسه' : bilateralRequest ? 'تنظیم زمان و محل پیشنهادی' : 'ثبت پیشنهاد جدید تاریخ، ساعت و مکان'}</span>
               </span>
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => setShowForm(false)}
                 className="text-[11px] text-muted-foreground hover:text-foreground"
               >
@@ -134,7 +170,7 @@ export function ScheduleProposalsCard({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-              {units.length > 1 && (
+              {!bilateralRequest && units.length > 1 && (
                 <div className="space-y-1.5">
                   <label className="font-bold text-foreground block">ریاست پیشنهاددهنده</label>
                   <select
@@ -166,7 +202,7 @@ export function ScheduleProposalsCard({
                 <label className="font-bold text-foreground block">ساعت آغاز</label>
                 <TimePicker
                   value={formData.start_time}
-                  onChange={(t) => setFormData({ ...formData, start_time: t })}
+                  onChange={changeStartTime}
                   className="h-9 text-xs rounded-xl"
                 />
               </div>
@@ -175,6 +211,7 @@ export function ScheduleProposalsCard({
                 <label className="font-bold text-foreground block">ساعت پایان</label>
                 <TimePicker
                   value={formData.end_time}
+                  placeholder="انتخاب ساعت پایان..."
                   onChange={(t) => setFormData({ ...formData, end_time: t })}
                   className="h-9 text-xs rounded-xl"
                 />
@@ -185,13 +222,16 @@ export function ScheduleProposalsCard({
               <div className="space-y-1.5">
                 <label className="font-bold text-foreground block">محل پیشنهادی جلسه</label>
                 <div className="space-y-1.5">
-                  <select value={formData.venue_type} onChange={(e) => setFormData({ ...formData, venue_type: e.target.value, venue_id: null })} className="w-full h-9 text-xs rounded-xl border border-border/70 bg-card px-2.5">
+                  <select aria-label="نوع محل جلسه" value={formData.venue_type} onChange={(e) => setFormData({
+                    ...formData, venue_type: e.target.value, venue_id: null,
+                    location: formData.venue_type === 'INTERNAL_VENUE' || e.target.value === 'INTERNAL_VENUE' ? '' : formData.location,
+                  })} className="w-full h-9 text-xs rounded-xl border border-border/70 bg-card px-2.5">
                     <option value="INTERNAL_VENUE">محل داخلی مدیریت‌شده</option>
                     <option value="EXTERNAL_LOCATION">محل خارج از اداره</option>
                     <option value="ONLINE">جلسه آنلاین</option>
                   </select>
                   {formData.venue_type === 'INTERNAL_VENUE' ? (
-                    <select value={formData.venue_id || ''} onChange={(e) => setFormData({ ...formData, venue_id: e.target.value ? Number(e.target.value) : null })} className="w-full h-9 text-xs rounded-xl border border-border/70 bg-card px-2.5">
+                    <select aria-label="محل داخلی" value={formData.venue_id || ''} onChange={(e) => setFormData({ ...formData, venue_id: e.target.value ? Number(e.target.value) : null, location: '' })} className="w-full h-9 text-xs rounded-xl border border-border/70 bg-card px-2.5">
                       <option value="">انتخاب محل داخلی</option>
                       {venues.map((venue) => <option key={venue.id} value={venue.id}>{venue.name}</option>)}
                     </select>
@@ -212,22 +252,26 @@ export function ScheduleProposalsCard({
               </div>
             </div>
 
+            {checkLocation && <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+              فهرست محل‌های داخلی بارگذاری نشد. اگر محل جلسه داخلی است، پیش از ارسال وضعیت را تازه کنید.
+            </p>}
+            {problem && <p role="status" className="text-xs text-amber-700 dark:text-amber-400">{problem}</p>}
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="submit"
-                disabled={busy || !formData.meeting_date || !formData.start_time || (formData.venue_type === 'INTERNAL_VENUE' ? !formData.venue_id : !formData.location)}
+                disabled={busy || !!problem || !formData.meeting_date || !formData.start_time || (formData.venue_type === 'INTERNAL_VENUE' ? !formData.venue_id : !formData.location)}
                 size="sm"
                 className="h-8.5 text-xs font-semibold rounded-xl gap-1.5 bg-primary hover:bg-primary/90 text-white"
               >
                 <Send className="size-3" />
-                <span>ارسال پیشنهاد</span>
+                <span>{isCounter ? 'ارسال پیشنهاد متقابل' : 'ارسال پیشنهاد'}</span>
               </Button>
             </div>
           </form>
         )}
 
         {/* Proposals List */}
-        {proposals.length === 0 ? (
+        {initial ? null : proposals.length === 0 ? (
           <div className="text-center py-8 text-xs text-muted-foreground">
             هنوز پیشنهاد زمان‌بندی برای این جلسه ثبت نشده است.
           </div>
@@ -236,6 +280,9 @@ export function ScheduleProposalsCard({
             {proposals.map((p) => {
               const isAccepted = p.status === 'ACCEPTED'
               const isSuperseded = p.status === 'SUPERSEDED'
+              const actionable = bilateralRequest ? active?.id === p.id && !showForm : !isAccepted && !isSuperseded
+              const accept = actionable && canAccept && (!canAcceptFromUnit || canAcceptFromUnit(p.proposed_by_unit_id))
+              const reply = bilateralRequest && actionable && canPropose && replyUnit
 
               return (
                 <div
@@ -287,29 +334,38 @@ export function ScheduleProposalsCard({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground font-mono text-[11px]">
                         <span>📅 {formatSolarDate(p.meeting_date)}</span>
                         <span>⏰ {p.start_time?.slice(0, 5)} {p.end_time ? `تا ${p.end_time.slice(0, 5)}` : ''}</span>
-                        {p.location && <span>📍 {p.location}</span>}
+                        {p.location && <span className="break-all">📍 {p.location}</span>}
                       </div>
 
                       {p.comment && (
-                        <p className="text-[11px] text-muted-foreground/90 pt-0.5">
-                          یادداشت: {p.comment}
+                        <p className="text-[11px] text-muted-foreground/90 pt-0.5 break-words">
+                          {p.comment}
                         </p>
                       )}
                     </div>
                   </div>
 
                   {/* Actions */}
-                  {canAccept && !isAccepted && !isSuperseded && (!canAcceptFromUnit || canAcceptFromUnit(p.proposed_by_unit_id)) && (
-                    <div className="flex items-center gap-2 self-end sm:self-center">
-                      <Button
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => onAccept(p.id)}
-                        className="h-8 text-xs font-semibold rounded-xl gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs"
-                      >
-                        <CheckCircle2 className="size-3.5" />
-                        <span>پذیرش این زمان</span>
-                      </Button>
+                  {(accept || reply) && (
+                    <div className="flex flex-wrap items-center gap-2 self-end sm:self-center">
+                      {accept && (
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => onAccept(p.id)}
+                          className="h-8 text-xs font-semibold rounded-xl gap-1.5 bg-none bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs"
+                        >
+                          <CheckCircle2 className="size-3.5" />
+                          <span>{bilateralRequest ? 'پذیرش زمان و محل' : 'پذیرش این زمان'}</span>
+                        </Button>
+                      )}
+                      {reply && (
+                        <Button size="sm" variant="outline" disabled={busy}
+                          onClick={() => openEditor(replyProposal(p, reply.id))}>
+                          <Pencil className="size-3.5" />
+                          {isCounter ? 'پیشنهاد متقابل' : 'اصلاح و ارسال دوباره'}
+                        </Button>
+                      )}
                     </div>
                   )}
                 </div>

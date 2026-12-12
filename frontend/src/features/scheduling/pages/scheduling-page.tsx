@@ -17,6 +17,7 @@ import { ScheduleReviewCard } from '../components/schedule-review-card'
 import { RequestReferenceCard } from '../components/request-reference-card'
 import { ScheduleProposalsCard } from '../components/schedule-proposals-card'
 import type { SchedulingFormValues } from '../types'
+import type { ProposalDraft } from '../lib/bilateral-proposal'
 import type { EmployeeItem, OrganizationalUnit } from '@/shared/types'
 
 type SchedulingPageProps = {
@@ -32,6 +33,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
   const [employees, setEmployees] = useState<EmployeeItem[]>([])
   const [units, setUnits] = useState<OrganizationalUnit[]>([])
   const [venues, setVenues] = useState<Array<{ id: number; name: string; location_details?: string | null }>>([])
+  const [venueLookupFailed, setVenueLookupFailed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -63,8 +65,9 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
       let venueData: any[] = []
       try {
         venueData = await fetchAllPages('/meeting-venues')
+        setVenueLookupFailed(false)
       } catch {
-        // Venue catalogue access is optional for external/online scheduling.
+        setVenueLookupFailed(true)
       }
 
       const reqData = apiData(reqRes)
@@ -229,7 +232,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
     ? (request.nominations || []).filter((n: any) => n.participant_stage === 'FINAL' && n.nomination_status === 'CONFIRMED')
     : (request?.participants || []).filter((p: any) => p.participant_type === 'FINAL')
 
-  const runBilateralAction = async (endpoint: string, data?: Record<string, number | number[]>) => {
+  const runBilateralAction = async (endpoint: string, data?: Record<string, number | number[]> | ProposalDraft) => {
     if (!id || busy) return false
     setBusy(true)
     setError(null)
@@ -256,8 +259,9 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
   }
 
   // Schedule Proposals Handlers
-  const handleProposeSchedule = async (data: any) => {
-    if (!id) return
+  const handleProposeSchedule = async (data: ProposalDraft) => {
+    if (!id) return false
+    if (isBilateral) return runBilateralAction('schedule-proposals', data)
     setBusy(true)
     setError(null)
     try {
@@ -267,8 +271,10 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
         await api.post(`/meeting-requests/${id}/schedule-proposals`, data)
       }
       await loadData()
+      return true
     } catch (err: any) {
       setError(err?.response?.data?.message || 'ثبت پیشنهاد زمان جدید با خطا مواجه شد.')
+      return false
     } finally {
       setBusy(false)
     }
@@ -276,6 +282,10 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
 
   const handleAcceptProposal = async (proposalId: number) => {
     if (!id) return
+    if (isBilateral) {
+      await runBilateralAction(`schedule-proposals/${proposalId}/accept`)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -470,6 +480,8 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
             {/* Multi-party Proposals Negotiation */}
             {hasProposals && !isConfirmed && (!isBilateral || (bilateral && request.status === 'SCHEDULING')) && (
               <ScheduleProposalsCard
+                bilateralRequest={isBilateral ? request : undefined}
+                venueLookupFailed={venueLookupFailed}
                 proposals={request.schedule_proposals || []}
                 canPropose={isBilateral ? proposalUnits.length > 0 : ['SCHEDULING', 'BILATERAL_APPROVED', 'MULTILATERAL_APPROVED', 'AUTHORITY_SCHEDULING'].includes(request.status)}
                 canAccept={['SCHEDULING', 'AUTHORITY_SCHEDULING'].includes(request.status)}
@@ -492,6 +504,8 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
                 <div className="space-y-3 rounded-2xl border bg-card p-4">
                   <p className="text-sm">{!bothConfirmed
                     ? 'برای تأیید زمان‌بندی، هر دو ریاست باید فهرست اشتراک‌کنندگان خود را تأیید کنند.'
+                    : request.status === 'BILATERAL_APPROVED' ? 'هر دو فهرست تأیید شده‌اند. مدیریت اجرائیهٔ ریاست درخواست‌کننده می‌تواند مذاکرهٔ زمان‌بندی را آغاز کند.'
+                    : !request.schedule_proposals?.length ? 'در انتظار ارسال پیشنهاد زمان و محل از سوی ریاست درخواست‌کننده'
                     : !proposalAccepted ? 'هر دو فهرست تأیید شده‌اند. زمان پیشنهادی باید به پذیرش ریاست مقابل برسد.'
                     : 'هر دو فهرست و پیشنهاد زمان پذیرفته شده‌اند. مدیریت اجرائیهٔ ریاست درخواست‌کننده می‌تواند زمان‌بندی را تأیید کند.'}</p>
                   <div className="flex flex-wrap gap-2">

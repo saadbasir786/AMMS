@@ -47,6 +47,22 @@ export function RequestReferenceCard({ request }: RequestReferenceCardProps) {
           </div>
         </div>
 
+        {request.flow_type === 'INTER_DIRECTORATE' && (
+          <dl className="space-y-2 text-[11px]">
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted-foreground">ساعت پیشنهادی آغاز</dt>
+              <dd>{request.preferred_start_time?.slice(0, 5) || 'تعیین نشده'}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted-foreground">مدت تخمینی</dt>
+              <dd>{request.estimated_duration_minutes ? `${request.estimated_duration_minutes} دقیقه` : 'تعیین نشده'}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt className="shrink-0 text-muted-foreground">محل پیشنهادی</dt>
+              <dd className="min-w-0 break-words text-end">{request.proposed_location || 'تعیین نشده'}</dd>
+            </div>
+          </dl>
+        )}
         <p className="text-[10px] text-muted-foreground leading-relaxed pt-1">
           جزئیات نهایی را در همین فضای زمان‌بندی تنظیم و تأیید کنید.
         </p>
