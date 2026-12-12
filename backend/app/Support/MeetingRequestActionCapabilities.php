@@ -59,6 +59,61 @@ class MeetingRequestActionCapabilities
         if ($request->flow_type === 'INTER_DIRECTORATE') {
             $actions['bilateral_scheduling'] = $this->bilateralScheduling($request, $actor);
         }
+        if (in_array($request->flow_type, ['INTER_DIRECTORATE', 'MULTI_DIRECTORATE'], true)) {
+            $actions['directorate_reviews'] = $this->directorateReviews($request, $actor);
+        }
+        return $actions;
+    }
+
+    /** Only expose controls for the current review stage and the actor's own units. */
+    private function directorateReviews(MeetingRequest $request, User $actor): array
+    {
+        $gate = Gate::forUser($actor);
+        $multi = $request->flow_type === 'MULTI_DIRECTORATE';
+        $policy = $multi ? 'multiDirectorate' : 'interDirectorate';
+        if ($request->status === 'PENDING_REQUESTER_APPROVAL') {
+            if (!$gate->allows($policy.'RequesterApprove', $request)) return [];
+
+            return [[
+                'unit_id' => (int) $request->requesting_unit_id,
+                'start_review' => false,
+                'approve' => true,
+                'return_for_revision' => $actor->can('meeting-request.return'),
+                'reject' => $actor->can('meeting-request.reject'),
+            ]];
+        }
+
+        $stages = $multi
+            ? ['SUBMITTED_TO_TARGETS', 'UNDER_MULTI_TARGET_REVIEW', 'TARGET_ACTION_REQUIRED']
+            : ['SUBMITTED_TO_TARGET', 'UNDER_TARGET_REVIEW'];
+        if (!in_array($request->status, $stages, true)) return [];
+
+        $reviews = $multi ? $request->unitReviews->pluck('review_status', 'organizational_unit_id') : null;
+        $scope = array_merge($actor->scopedRoleUnitIds('DIRECTOR'), $actor->scopedRoleUnitIds('EXECUTIVE_MANAGEMENT'));
+        $actions = [];
+        foreach ($request->units->where('role', 'TARGET')->whereIn('organizational_unit_id', $scope) as $unit) {
+            $id = (int) $unit->organizational_unit_id;
+            $args = $multi ? [$request, $id] : [$request];
+            $pending = $multi
+                ? $reviews->get($id) === 'PENDING_REVIEW' && $request->status !== 'TARGET_ACTION_REQUIRED'
+                : $request->status === 'SUBMITTED_TO_TARGET';
+            $underReview = $multi
+                ? $reviews->get($id) === 'UNDER_REVIEW' && $request->status !== 'SUBMITTED_TO_TARGETS'
+                : $request->status === 'UNDER_TARGET_REVIEW';
+
+            $start = $pending && $actor->hasScopedRole('EXECUTIVE_MANAGEMENT', $id)
+                && $gate->allows($policy.'TargetReview', $args);
+            $decide = $underReview && $gate->allows($policy.'TargetApprove', $args);
+            if (!$start && !$decide) continue;
+            $actions[] = [
+                'unit_id' => $id,
+                'start_review' => $start,
+                'approve' => $decide && $request->status !== 'TARGET_ACTION_REQUIRED',
+                'return_for_revision' => $decide && $gate->allows($policy.'TargetReturn', $args),
+                'reject' => $decide && $gate->allows($policy.'TargetReject', $args),
+            ];
+        }
+
         return $actions;
     }
 

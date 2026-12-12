@@ -202,6 +202,45 @@ class MultiDirectorateMeetingRequestTest extends TestCase
         $this->assertDatabaseHas('meeting_request_unit_reviews', ['meeting_request_id' => $request->id, 'organizational_unit_id' => $finance->id, 'review_status' => 'PENDING_REVIEW']);
     }
 
+    public function test_review_controls_follow_the_directorate_and_its_review_stage(): void
+    {
+        $this->getJson('/api/meeting-requests/1/action-capabilities')->assertUnauthorized();
+        $ctx = $this->createDraftContext();
+        $uri = "/api/meeting-requests/{$ctx['request']->id}";
+        $caps = "{$uri}/action-capabilities";
+        $this->postJson("{$uri}/submit-multi")->assertOk();
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.directorate_reviews', []);
+        $this->actingAs($ctx['techDirector'], 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonCount(1, 'data.directorate_reviews')
+            ->assertJsonPath('data.directorate_reviews.0.unit_id', $ctx['tech']->id)
+            ->assertJsonPath('data.directorate_reviews.0.approve', true);
+        $this->postJson("{$uri}/multi/requester-approve")->assertOk();
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.directorate_reviews', []);
+
+        foreach (['finance', 'hr'] as $unit) {
+            $id = $ctx[$unit]->id;
+            $this->actingAs($ctx[$unit.'Exec'], 'sanctum')->getJson($caps)->assertOk()
+                ->assertJsonCount(1, 'data.directorate_reviews')
+                ->assertJsonPath('data.directorate_reviews.0.unit_id', $id)
+                ->assertJsonPath('data.directorate_reviews.0.start_review', true)
+                ->assertJsonPath('data.directorate_reviews.0.approve', false);
+            $this->postJson("{$uri}/multi/target-units/{$id}/review")->assertOk();
+            $this->getJson($caps)->assertOk()->assertJsonPath('data.directorate_reviews', []);
+        }
+
+        $this->actingAs($ctx['financeDirector'], 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonCount(1, 'data.directorate_reviews')
+            ->assertJsonPath('data.directorate_reviews.0.unit_id', $ctx['finance']->id)
+            ->assertJsonPath('data.directorate_reviews.0.approve', true);
+        $this->postJson("{$uri}/multi/target-units/{$ctx['hr']->id}/reject", ['reason' => 'آزمایش'])->assertForbidden();
+        $this->postJson("{$uri}/multi/target-units/{$ctx['finance']->id}/return", ['reason' => 'نیاز به وضاحت'])->assertOk();
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.directorate_reviews', []);
+        $this->actingAs($ctx['hrDirector'], 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonPath('data.directorate_reviews.0.approve', false)
+            ->assertJsonPath('data.directorate_reviews.0.return_for_revision', true)
+            ->assertJsonPath('data.directorate_reviews.0.reject', true);
+    }
+
     public function test_finance_director_cannot_approve_hr_target(): void
     {
         $ctx = $this->createApprovedRequesterSide();

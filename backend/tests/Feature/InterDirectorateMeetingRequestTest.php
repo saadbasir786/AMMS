@@ -97,11 +97,22 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $request = MeetingRequest::latest('id')->firstOrFail();
 
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/submit-inter-directorate")->assertOk()->assertJsonPath('data.status', 'PENDING_REQUESTER_APPROVAL');
+        $caps = "/api/meeting-requests/{$request->id}/action-capabilities";
+        $this->actingAs($techDirector, 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonPath('data.directorate_reviews.0.unit_id', $tech->id)
+            ->assertJsonPath('data.directorate_reviews.0.approve', true)
+            ->assertJsonPath('data.directorate_reviews.0.return_for_revision', true)
+            ->assertJsonPath('data.directorate_reviews.0.reject', true);
         $this->actingAs($financeDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/requester-approve")->assertStatus(403);
         $this->actingAs($techDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/requester-approve")->assertOk()->assertJsonPath('data.status', 'SUBMITTED_TO_TARGET');
 
         $this->actingAs($financeExec, 'sanctum')->getJson('/api/incoming-meeting-requests')->assertOk()->assertJsonPath('data.0.id', $request->id);
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.directorate_reviews.0.start_review', true);
         $this->actingAs($financeExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-review")->assertOk()->assertJsonPath('data.status', 'UNDER_TARGET_REVIEW');
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.directorate_reviews', []);
+        $this->actingAs($financeDirector, 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonPath('data.directorate_reviews.0.unit_id', $finance->id)
+            ->assertJsonPath('data.directorate_reviews.0.approve', true);
         $this->actingAs($techDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-approve")->assertStatus(403);
         $this->actingAs($financeDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-approve")->assertOk()->assertJsonPath('data.status', 'BILATERAL_APPROVED');
         $uri = "/api/meeting-requests/{$request->id}";
