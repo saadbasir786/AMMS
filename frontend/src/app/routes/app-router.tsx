@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react'
 import { Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { ApplicationShell } from '@/components/layout/application-shell'
+import { createRequestOptions, deferredCreateRequestPaths } from '@/features/meeting-requests/lib/create-request-options'
 import { useAuth, AuthProvider, ProtectedRoute } from '../auth'
 import { navigationItems } from '../config/navigation'
 import { priorityLabels, purposeLabels, statusLabels } from '../config/labels'
@@ -88,12 +89,12 @@ export function AppRouter() {
             <Route element={<AppShellLayout />}>
               <Route path="/dashboard" element={<DashboardRoute />} />
               <Route path="/meeting-requests" element={<RequestsPage statusLabels={statusLabels} priorityLabels={priorityLabels} purposeLabels={purposeLabels} />} />
-              <Route path="/meeting-requests/create" element={<CreateRequestPage mode="internal" purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
-              <Route path="/meeting-requests/create-inter-directorate" element={<CreateRequestPage mode="inter-directorate" purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
-              <Route path="/meeting-requests/create-multi-directorate" element={<CreateRequestPage mode="multi-directorate" purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
-              <Route path="/meeting-requests/create-high-authority" element={<CreateRequestPage mode="high-authority" purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
-              <Route path="/meeting-requests/create-multi-high-authority" element={<CreateRequestPage mode="multi-high-authority" purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
-              <Route path="/meeting-requests/create-authority-initiated" element={<CreateRequestPage mode="authority-initiated" purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
+              {createRequestOptions.map(({ to, mode }) => (
+                <Route key={to} path={to} element={<CreateRequestPage mode={mode} purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
+              ))}
+              {deferredCreateRequestPaths.map((path) => (
+                <Route key={path} path={path} element={<Navigate to="/meeting-requests" replace />} />
+              ))}
               <Route path="/incoming-meeting-requests" element={<IncomingRequestsPage inboxType="standard" statusLabels={statusLabels} priorityLabels={priorityLabels} />} />
               <Route path="/incoming-high-authority" element={<IncomingRequestsPage inboxType="high-authority" statusLabels={statusLabels} priorityLabels={priorityLabels} />} />
               <Route path="/incoming-multi-high-authority" element={<IncomingRequestsPage inboxType="multi-high-authority" statusLabels={statusLabels} priorityLabels={priorityLabels} />} />
