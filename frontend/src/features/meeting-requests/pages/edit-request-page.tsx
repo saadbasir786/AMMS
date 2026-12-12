@@ -1,12 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowRight,
   RotateCw,
   AlertCircle,
   Save,
-  Building2,
-  Users,
   CheckCircle2
 } from 'lucide-react'
 import { PageHeader } from '@/components/amms/page-header'
@@ -19,6 +17,8 @@ import { MultiCalendarDatePicker } from '@/components/ui/multi-calendar-date-pic
 import { TimePicker } from '@/components/ui/time-picker'
 import { api, apiData } from '@/lib/api-client'
 import { fetchAllPages } from '@/lib/fetch-all-pages'
+import { RequestActionsPanel } from '../components/request-actions-panel'
+import { fetchMeetingRequestActionCapabilities } from '../lib/request-capabilities'
 import { ProposedLocationField, type ActiveVenueOption } from '../components/proposed-location-field'
 import { SchedulingStageBar } from '@/features/scheduling/components/scheduling-stage-bar'
 import type { OrganizationalUnit, EmployeeItem } from '../types'
@@ -26,6 +26,18 @@ import type { OrganizationalUnit, EmployeeItem } from '../types'
 type EditRequestPageProps = {
   purposeLabels?: Record<string, string>
   priorityLabels?: Record<string, string>
+}
+
+type RequestParticipant = {
+  participant_type: string
+  employee_id: number
+  employee?: { id: number } | null
+}
+
+function proposedParticipantIds(participants?: RequestParticipant[] | null) {
+  return (participants ?? [])
+    .filter((participant) => participant.participant_type === 'PROPOSED')
+    .map((participant) => Number(participant.employee?.id ?? participant.employee_id))
 }
 
 export function EditRequestPage({
@@ -55,30 +67,47 @@ export function EditRequestPage({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const [form, setForm] = useState<any>({
+  const [form, setForm] = useState({
     subject: '',
     purpose: 'COORDINATION',
     description: '',
     priority: 'NORMAL',
     preferred_date: '',
     preferred_start_time: '09:00',
-    estimated_duration_minutes: 60,
+    estimated_duration_minutes: 60 as number | '',
     proposed_location: '',
     participant_ids: [] as number[],
   })
 
   useEffect(() => {
     if (!id) return
+    let active = true
     setLoading(true)
     setError(null)
-    Promise.all([
-      api.get(`/meeting-requests/${id}`),
-      api.get('/organizational-units'),
-      fetchAllPages<EmployeeItem>('/employees'),
-      api.get('/meeting-venues', { params: { per_page: 50 } }).catch(() => null),
-    ])
-      .then(([reqRes, unitsRes, empRes, venueRes]) => {
-        const r = apiData(reqRes)
+    setRequest(null)
+
+    async function loadForm(requestId: string) {
+      try {
+        const r = apiData(await api.get(`/meeting-requests/${requestId}`))
+        if (!active) return
+        const isInterDirectorate = r.flow_type === 'INTER_DIRECTORATE'
+        if (isInterDirectorate) {
+          const capabilities = await fetchMeetingRequestActionCapabilities(requestId)
+          if (!active) return
+          if (!capabilities?.edit) {
+            setError('ویرایش این درخواست برای شما در دسترس نیست.')
+            return
+          }
+        }
+
+        const [unitsRes, empRes, venueRes] = await Promise.all([
+          api.get('/organizational-units'),
+          fetchAllPages<EmployeeItem>('/employees'),
+          isInterDirectorate
+            ? null
+            : api.get('/meeting-venues', { params: { per_page: 50 } }).catch(() => null),
+        ])
+        if (!active) return
         setRequest(r)
         setUnits(apiData(unitsRes) || [])
         setEmployees(empRes)
@@ -89,25 +118,35 @@ export function EditRequestPage({
           description: r.description || '',
           priority: r.priority || 'NORMAL',
           preferred_date: r.preferred_date ? r.preferred_date.slice(0, 10) : '',
-          preferred_start_time: r.preferred_start_time ? r.preferred_start_time.slice(0, 5) : '09:00',
-          estimated_duration_minutes: r.estimated_duration_minutes || 60,
+          preferred_start_time: r.preferred_start_time?.slice(0, 5) ?? (isInterDirectorate ? '' : '09:00'),
+          estimated_duration_minutes: r.estimated_duration_minutes ?? (isInterDirectorate ? '' : 60),
           proposed_location: r.proposed_location || '',
-          participant_ids: (r.participants || [])
-            .filter((p: any) => p.participant_type === 'PROPOSED')
-            .map((p: any) => p.employee?.id ?? p.employee_id),
+          participant_ids: proposedParticipantIds(r.participants),
         })
-      })
-      .catch((err: any) => {
-        setError(err?.response?.data?.message || 'بارگذاری اطلاعات درخواست با خطا مواجه شد.')
-      })
-      .finally(() => setLoading(false))
+      } catch (err: any) {
+        if (active) setError(err?.response?.data?.message || 'بارگذاری اطلاعات درخواست با خطا مواجه شد.')
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    void loadForm(id)
+    return () => { active = false }
   }, [id])
 
+  const isInterDirectorate = request?.flow_type === 'INTER_DIRECTORATE'
+  const saveLabel = isInterDirectorate && request.status !== 'DRAFT'
+    ? 'ذخیره تغییرات'
+    : 'ذخیره تغییرات پیش‌نویس'
+  const requesterUnitId = Number(request?.requesting_unit_id)
+  const targetUnitId = isInterDirectorate
+    ? Number(request.units?.find((unit: { role: string }) => unit.role === 'TARGET')?.organizational_unit_id)
+    : null
+
   const allowedUnitIds = useMemo(() => {
-    const selected = Number(request?.requesting_unit_id)
     const ids = new Set<number>()
-    if (!selected) return ids
-    ids.add(selected)
+    if (requesterUnitId) ids.add(requesterUnitId)
+    if (targetUnitId) ids.add(targetUnitId)
     let changed = true
     while (changed) {
       changed = false
@@ -119,7 +158,7 @@ export function EditRequestPage({
       }
     }
     return ids
-  }, [request?.requesting_unit_id, units])
+  }, [requesterUnitId, targetUnitId, units])
 
   const selectableEmployees = useMemo(() => {
     return employees.filter((e) =>
@@ -128,19 +167,19 @@ export function EditRequestPage({
   }, [employees, allowedUnitIds])
 
   const toggleParticipant = (empId: number) => {
-    setForm((prev: any) => {
+    setForm((prev) => {
       const exists = prev.participant_ids.includes(empId)
       return {
         ...prev,
         participant_ids: exists
-          ? prev.participant_ids.filter((x: number) => x !== empId)
+          ? prev.participant_ids.filter((id) => id !== empId)
           : [...prev.participant_ids, empId],
       }
     })
   }
 
   const handleSave = async (submitForReview: boolean = false) => {
-    if (!id) return
+    if (!id || !request || busy) return
     if (!form.subject.trim()) {
       setError('عنوان یا موضوع جلسه الزامی است.')
       return
@@ -148,13 +187,19 @@ export function EditRequestPage({
     setBusy(true)
     setError(null)
     try {
+      const { participant_ids, ...fields } = form
+      const initialParticipantIds = proposedParticipantIds(request.participants)
+      const participantsChanged = participant_ids.length !== initialParticipantIds.length
+        || participant_ids.some((id) => !initialParticipantIds.includes(id))
       await api.put(`/meeting-requests/${id}`, {
-        ...form,
-        requesting_unit_id: request.requesting_unit_id,
-        target_unit_id: request.target_unit_id,
+        ...fields,
+        preferred_date: fields.preferred_date || null,
+        preferred_start_time: fields.preferred_start_time || null,
+        estimated_duration_minutes: fields.estimated_duration_minutes === '' ? null : fields.estimated_duration_minutes,
+        ...(!isInterDirectorate || participantsChanged ? { participant_ids } : {}),
       })
 
-      if (submitForReview) {
+      if (submitForReview && !isInterDirectorate) {
         await api.post(`/meeting-requests/${id}/submit`)
       }
       navigate(`/meeting-requests/${id}`)
@@ -322,7 +367,12 @@ export function EditRequestPage({
                       step={15}
                       value={form.estimated_duration_minutes}
                       onChange={(e) =>
-                        setForm({ ...form, estimated_duration_minutes: Number(e.target.value) })
+                        setForm({
+                          ...form,
+                          estimated_duration_minutes: isInterDirectorate && e.target.value === ''
+                            ? ''
+                            : Number(e.target.value),
+                        })
                       }
                       className="h-9.5 text-xs rounded-xl font-mono"
                     />
@@ -351,14 +401,16 @@ export function EditRequestPage({
             <Card className="border border-border/70 shadow-xs">
               <CardHeader className="p-4 sm:p-5 border-b border-border/60">
                 <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                  اعضای نامزدشده از سوی ریاست درخواست‌کننده
+                  {isInterDirectorate ? 'اشتراک‌کنندگان پیشنهادی دو ریاست' : 'اعضای نامزدشده از سوی ریاست درخواست‌کننده'}
                 </h3>
               </CardHeader>
 
               <CardContent className="p-4 sm:p-5 space-y-3 text-xs">
                 {selectableEmployees.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-2">
-                    کارمندی در این واحد سازمانی برای انتخاب یافت نشد.
+                    {isInterDirectorate
+                      ? 'کارمندی از دو ریاست برای انتخاب یافت نشد.'
+                      : 'کارمندی در این واحد سازمانی برای انتخاب یافت نشد.'}
                   </p>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -406,26 +458,17 @@ export function EditRequestPage({
 
           {/* Sidebar Column */}
           <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
-            <Card className="border border-border/70 shadow-xs">
-              <CardHeader className="p-4 sm:p-5 border-b border-border/60">
-                <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                  اقدامات قابل انجام
-                </h3>
-                <p className="text-[11px] text-muted-foreground">
-                  ذخیره پیش‌نویس اصلاح‌شده یا ارسال مجدد برای بررسی
-                </p>
-              </CardHeader>
+            <RequestActionsPanel>
+              <Button
+                disabled={busy || !form.subject.trim()}
+                onClick={() => handleSave()}
+                className="w-full h-9.5 text-xs font-semibold rounded-xl gap-2 bg-primary hover:bg-primary/90 text-white shadow-xs"
+              >
+                <Save className="size-3.5" />
+                <span>{busy ? 'در حال ذخیره…' : saveLabel}</span>
+              </Button>
 
-              <CardContent className="p-4 sm:p-5 space-y-3">
-                <Button
-                  disabled={busy || !form.subject.trim()}
-                  onClick={() => handleSave(false)}
-                  className="w-full h-9.5 text-xs font-semibold rounded-xl bg-primary hover:bg-primary/90 text-white shadow-xs"
-                >
-                  <Save className="size-3.5 ml-1.5" />
-                  <span>{busy ? 'در حال ذخیره…' : 'ذخیره تغییرات پیش‌نویس'}</span>
-                </Button>
-
+              {!isInterDirectorate && (
                 <Button
                   variant="outline"
                   disabled={busy || !form.subject.trim()}
@@ -434,16 +477,16 @@ export function EditRequestPage({
                 >
                   <span>ذخیره و ارسال برای بررسی</span>
                 </Button>
+              )}
 
-                <Button
-                  variant="ghost"
-                  onClick={() => navigate(`/meeting-requests/${id}`)}
-                  className="w-full h-9 text-xs font-semibold rounded-xl text-muted-foreground hover:text-foreground"
-                >
-                  انصراف و بازگشت
-                </Button>
-              </CardContent>
-            </Card>
+              <Button
+                variant="ghost"
+                onClick={() => navigate(`/meeting-requests/${id}`)}
+                className="w-full h-9 text-xs font-semibold rounded-xl text-muted-foreground hover:text-foreground"
+              >
+                انصراف و بازگشت
+              </Button>
+            </RequestActionsPanel>
           </aside>
         </div>
       )}

@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Gate;
 use Throwable;
 
 /**
- * Frontend-safe projection of the internal-directorate request workflow.
+ * Frontend-safe projection of request workflow actions.
  * It delegates each decision to the existing policies and permissions.
  */
 class MeetingRequestActionCapabilities
@@ -22,7 +22,11 @@ class MeetingRequestActionCapabilities
         $isInternal = $request->flow_type === 'INTERNAL_DIRECTORATE';
 
         return [
-            'edit' => $isInternal && $this->allows(fn (): bool => $gate->allows('update', $request)),
+            'edit' => match ($request->flow_type) {
+                'INTERNAL_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('update', $request)),
+                'INTER_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('interDirectorateRequesterEdit', $request)),
+                default => false,
+            },
             'submit' => $isInternal && $this->allows(fn (): bool => $gate->allows('submit', $request)),
             'approve' => $isInternal && $this->allows(fn (): bool => $gate->allows('approveInternal', $request)),
             'approve_with_delegation' => $isInternal

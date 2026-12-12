@@ -10,6 +10,7 @@ import { DetailSummaryCard } from '@/components/amms/detail-summary-card'
 import { requestReference } from '../../lib/create-request-options'
 import { WorkflowTimeline } from '@/components/amms/workflow-timeline'
 import { meetingActionLabel } from '@/app/config/labels'
+import { RequestActionsPanel, RequestDraftActions } from '../request-actions-panel'
 
 export function InterDirectorateRequestDetailView({
   request,
@@ -22,7 +23,7 @@ export function InterDirectorateRequestDetailView({
   purposeLabels,
   priorityLabels,
   onAction,
-  editPanel,
+  onEditDraft,
 }: {
   request: any
   requester: any
@@ -34,7 +35,7 @@ export function InterDirectorateRequestDetailView({
   purposeLabels: Record<string, string>
   priorityLabels: Record<string, string>
   onAction: (url: string, body?: any) => Promise<void>
-  editPanel?: React.ReactNode
+  onEditDraft?: () => void
 }) {
   const [reason, setReason] = useState('')
   const [busyAction, setBusyAction] = useState<string | null>(null)
@@ -75,8 +76,16 @@ export function InterDirectorateRequestDetailView({
   }))
 
   const renderActionButtons = () => {
-    if (request.status === 'DRAFT' && canRequesterExec) {
-      return <Button className="w-full" disabled={!!busyAction} onClick={() => run('submit-inter-directorate')}>ارسال برای تأیید داخلی</Button>
+    if (request.status === 'DRAFT') {
+      return (
+        <RequestDraftActions
+          onSubmit={canRequesterExec ? () => run('submit-inter-directorate') : undefined}
+          onEdit={onEditDraft}
+          submitLabel="ارسال برای تأیید داخلی"
+          submitting={busyAction === 'submit-inter-directorate'}
+          busy={!!busyAction}
+        />
+      )
     }
     if (request.status === 'PENDING_REQUESTER_APPROVAL' && canRequesterDirector) {
       return <>
@@ -106,7 +115,7 @@ export function InterDirectorateRequestDetailView({
     return null
   }
 
-  return <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+  return <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]" dir="rtl">
     <section className="space-y-6">
       <DetailSummaryCard
         eyebrow={requestReference(request)}
@@ -115,8 +124,6 @@ export function InterDirectorateRequestDetailView({
         items={summaryItems}
         description={request.description || undefined}
       />
-
-      {editPanel}
 
       <Card>
         <CardHeader className="flex flex-row items-start justify-between gap-4 border-b">
@@ -154,19 +161,13 @@ export function InterDirectorateRequestDetailView({
       </Card> : null}
     </section>
 
-    <aside className="space-y-6 xl:sticky xl:top-6 xl:self-start">
-      <Card>
-        <CardHeader className="border-b">
-          <CardTitle className="text-sm font-bold text-foreground">اقدامات قابل انجام</CardTitle>
-          <p className="text-xs text-muted-foreground">عملیات مجاز متناسب با وضعیت فعلی درخواست</p>
-        </CardHeader>
-        <CardContent className="space-y-3 pt-5">
-          {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-          {renderActionButtons()}
-          {['RETURNED_TO_REQUESTER','RETURNED_BY_TARGET'].includes(request.status) && canRequesterExec ? <p className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground"><Paperclip className="size-4" /> اصلاح و ادامهٔ گردش کار از پنل جزئیات انجام می‌شود.</p> : null}
-          {request.meeting ? <Button asChild variant="outline" className="w-full"><a href={`/meetings/${request.meeting.id}`}>مشاهدهٔ جلسهٔ رسمی</a></Button> : null}
-        </CardContent>
-      </Card>
+    <aside className="space-y-6 lg:sticky lg:top-6 lg:self-start">
+      <RequestActionsPanel>
+        {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+        {renderActionButtons()}
+        {['RETURNED_TO_REQUESTER','RETURNED_BY_TARGET'].includes(request.status) && canRequesterExec ? <p className="flex items-center gap-2 rounded-lg border bg-muted/30 p-3 text-sm text-muted-foreground"><Paperclip className="size-4" /> اصلاح و ادامهٔ گردش کار از پنل جزئیات انجام می‌شود.</p> : null}
+        {request.meeting ? <Button asChild variant="outline" className="w-full"><a href={`/meetings/${request.meeting.id}`}>مشاهدهٔ جلسهٔ رسمی</a></Button> : null}
+      </RequestActionsPanel>
       <WorkflowTimeline title="خط زمانی دوطرفه" items={timelineItems} />
     </aside>
 

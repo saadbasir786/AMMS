@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Employee;
 use App\Models\Meeting;
 use App\Models\MeetingRequest;
 use App\Models\OrganizationalUnit;
@@ -17,6 +18,57 @@ class InterDirectorateMeetingRequestTest extends TestCase
     {
         parent::setUp();
         $this->seed();
+    }
+
+    public function test_requesting_executive_can_edit_bilateral_draft_before_submission(): void
+    {
+        $requester = User::where('email', 'tech.exec@example.test')->firstOrFail();
+        $target = User::where('email', 'finance.exec@example.test')->firstOrFail();
+        $outsider = User::where('email', 'hr.exec@example.test')->firstOrFail();
+        $requesterUnit = OrganizationalUnit::where('code', 'TECH')->firstOrFail();
+        $targetUnit = OrganizationalUnit::where('code', 'FIN')->firstOrFail();
+        $participant = Employee::where('employee_number', 'EMP-FIN-002')->firstOrFail();
+
+        $this->getJson('/api/meeting-requests/1/action-capabilities')->assertUnauthorized();
+
+        $created = $this->actingAs($requester, 'sanctum')
+            ->postJson('/api/meeting-requests/inter-directorate', [
+                'requesting_unit_id' => $requesterUnit->id,
+                'target_unit_id' => $targetUnit->id,
+                'subject' => 'درخواست اولیه بین دو ریاست',
+                'purpose' => 'COORDINATION',
+                'priority' => 'NORMAL',
+            ])
+            ->assertCreated();
+
+        $requestId = $created->json('data.id');
+        $uri = "/api/meeting-requests/{$requestId}";
+        $changes = ['subject' => 'عنوان اصلاح‌شده', 'participant_ids' => [$participant->id]];
+
+        $this->getJson("{$uri}/action-capabilities")->assertOk()->assertJsonPath('data.edit', true);
+        $this->actingAs($target, 'sanctum')->getJson("{$uri}/action-capabilities")
+            ->assertOk()->assertJsonPath('data.edit', false);
+        $this->putJson($uri, $changes)->assertForbidden();
+        $this->actingAs($outsider, 'sanctum')->getJson("{$uri}/action-capabilities")->assertForbidden();
+        $this->putJson($uri, $changes)->assertForbidden();
+
+        $this->actingAs($requester, 'sanctum')->putJson($uri, $changes)
+            ->assertOk()
+            ->assertJsonPath('data.status', 'DRAFT')
+            ->assertJsonPath('data.subject', $changes['subject'])
+            ->assertJsonPath('data.participants.0.employee.id', $participant->id);
+        $this->assertDatabaseHas('meeting_request_actions', [
+            'meeting_request_id' => $requestId,
+            'actor_id' => $requester->id,
+            'action' => 'UPDATED',
+            'from_status' => 'DRAFT',
+            'to_status' => 'DRAFT',
+        ]);
+
+        $this->postJson("{$uri}/submit-inter-directorate")
+            ->assertOk()->assertJsonPath('data.status', 'PENDING_REQUESTER_APPROVAL');
+        $this->getJson("{$uri}/action-capabilities")->assertOk()->assertJsonPath('data.edit', false);
+        $this->putJson($uri, ['subject' => 'تغییر پس از ارسال'])->assertForbidden();
     }
 
     public function test_two_directorate_request_completes_bilateral_workflow(): void

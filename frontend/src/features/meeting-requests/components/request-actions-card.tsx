@@ -1,6 +1,5 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import {
-  Send,
   CheckCircle2,
   RotateCcw,
   XCircle,
@@ -8,13 +7,12 @@ import {
   Eye,
   AlertCircle,
   Loader2,
-  Edit3
 } from 'lucide-react'
-import { Card, CardHeader, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ConfirmDialog } from '@/components/amms/confirm-dialog'
+import { RequestActionsPanel, RequestDraftActions } from './request-actions-panel'
 import type { MeetingRequestActionCapabilities } from '../lib/request-capabilities'
 
 type RequestActionsCardProps = {
@@ -60,17 +58,8 @@ export function RequestActionsCard({
   const hasAction = Object.values(capabilities).some(Boolean) || hasMeeting
 
   return (
-    <Card className="border border-border/70 shadow-xs" dir="rtl">
-      <CardHeader className="p-4 sm:p-5 border-b border-border/60">
-        <h3 className="text-xs sm:text-sm font-bold text-foreground">
-          اقدامات قابل انجام
-        </h3>
-        <p className="text-[11px] text-muted-foreground">
-          عملیات مجاز متناسب با وضعیت فعلی درخواست
-        </p>
-      </CardHeader>
-
-      <CardContent className="p-4 sm:p-5 space-y-3.5">
+    <>
+      <RequestActionsPanel>
         {error && (
           <Alert variant="destructive" className="text-xs p-3 rounded-xl">
             <AlertCircle className="size-4" />
@@ -78,33 +67,12 @@ export function RequestActionsCard({
           </Alert>
         )}
 
-        {/* Draft State */}
-        {capabilities.submit && (
-          <Button
-            className="w-full h-9.5 text-xs font-semibold rounded-xl gap-2"
-            disabled={!!busyAction}
-            onClick={() => run('submit')}
-          >
-            {busyAction === 'submit' ? (
-              <Loader2 className="size-4 animate-spin" />
-            ) : (
-              <Send className="size-4" />
-            )}
-            <span>ارسال برای تأیید</span>
-          </Button>
-        )}
-
-        {/* Returned for Revision */}
-        {capabilities.edit && onEdit && (
-          <Button
-            variant="outline"
-            className="w-full h-9.5 text-xs font-semibold rounded-xl gap-2 border-primary text-primary hover:bg-primary/5"
-            onClick={onEdit}
-          >
-            <Edit3 className="size-4" />
-            <span>اصلاح و بازبینی درخواست</span>
-          </Button>
-        )}
+        <RequestDraftActions
+          onSubmit={capabilities.submit ? () => run('submit') : undefined}
+          onEdit={capabilities.edit ? onEdit : undefined}
+          submitting={busyAction === 'submit'}
+          busy={!!busyAction}
+        />
 
         {/* Pending Approval (Director Actions) */}
         {(capabilities.approve || capabilities.return_for_revision || capabilities.reject) && (
@@ -223,7 +191,7 @@ export function RequestActionsCard({
             در وضعیت فعلی، اقدامی برای شما وجود ندارد.
           </p>
         )}
-      </CardContent>
+      </RequestActionsPanel>
 
       {/* Confirmation Dialog */}
       <ConfirmDialog
@@ -242,6 +210,6 @@ export function RequestActionsCard({
           setConfirmModal(null)
         }}
       />
-    </Card>
+    </>
   )
 }

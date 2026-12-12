@@ -176,6 +176,9 @@ export function RequestDetailPage({
         purposeLabels={purposeLabels}
         priorityLabels={priorityLabels}
         onAction={handleAction}
+        onEditDraft={request.status === 'DRAFT' && capabilities?.edit
+          ? () => navigate(`/meeting-requests/${request.id}/edit`)
+          : undefined}
       />
     )
   }
