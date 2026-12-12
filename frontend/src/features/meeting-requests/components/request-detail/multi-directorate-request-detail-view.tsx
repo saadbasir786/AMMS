@@ -32,6 +32,8 @@ export function MultiDirectorateRequestDetailView({
   targets,
   targetCapabilities,
   canRequesterManage,
+  canSubmitDraft,
+  onEdit,
   canRequesterApprove,
   canEnterScheduling,
   purposeLabels,
@@ -43,6 +45,8 @@ export function MultiDirectorateRequestDetailView({
   targets: Any[]
   targetCapabilities: TargetCapability[]
   canRequesterManage: boolean
+  canSubmitDraft: boolean
+  onEdit?: () => void
   canRequesterApprove: boolean
   canEnterScheduling: boolean
   purposeLabels: Record<string, string>
@@ -79,9 +83,10 @@ export function MultiDirectorateRequestDetailView({
         actions={
           <RequestActionsPanel>
             {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-            {request.status === 'DRAFT' && canRequesterManage && (
+            {request.status === 'DRAFT' && (
               <RequestDraftActions
-                onSubmit={() => run('submit-multi')}
+                onEdit={onEdit}
+                onSubmit={canSubmitDraft ? () => run('submit-multi') : undefined}
                 submitLabel="ارسال برای تأیید داخلی"
                 submitting={busyAction === 'submit-multi'}
                 busy={!!busyAction}

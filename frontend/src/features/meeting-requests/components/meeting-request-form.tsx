@@ -24,7 +24,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { SearchableSelect } from '@/components/ui/searchable-select'
-import { MultiSearchableSelect } from '@/components/ui/multi-searchable-select'
+import { TargetDirectoratesField } from './target-directorates-field'
+import { participatingEmployees } from '../lib/participating-employees'
 import { MultiCalendarDatePicker } from '@/components/ui/multi-calendar-date-picker'
 import { TimePicker } from '@/components/ui/time-picker'
 import { ParticipantPicker } from '@/shared/components'
@@ -144,17 +145,12 @@ export function MeetingRequestForm({
     targets: MeetingFormValues['target_unit_ids'],
   ) => {
     if (!requester) return []
-    const participatingIds = new Set([Number(requester)])
-    if (isInterDirectorate && target) participatingIds.add(Number(target))
-    if (mode === 'multi-directorate') targets?.forEach(id => participatingIds.add(Number(id)))
-    const names = new Map(units.filter(unit => participatingIds.has(unit.id)).map(unit => [unit.id, unit.name]))
-    return employees.flatMap(employee => {
-      // The directory supplies scope IDs from the employee's own unit up to the root.
-      const directorateId = employee.unit_scope_ids?.find(id => participatingIds.has(id))
-      if (directorateId === undefined) return []
-      return [{ ...employee, directorateName: includesDestinationStaff ? names.get(directorateId) : undefined }]
-    })
-  }, [employees, units, mode, isInterDirectorate, includesDestinationStaff])
+    if (!includesDestinationStaff) {
+      return employees.filter(employee => employee.unit_scope_ids?.includes(Number(requester)))
+    }
+    const targetIds = isInterDirectorate ? (target ? [Number(target)] : []) : targets || []
+    return participatingEmployees(employees, units, Number(requester), targetIds)
+  }, [employees, units, isInterDirectorate, includesDestinationStaff])
 
   const eligibleEmployees = useMemo(
     () => getEligibleEmployees(form.requesting_unit_id, form.target_unit_id, form.target_unit_ids),
@@ -313,27 +309,12 @@ export function MeetingRequestForm({
             )}
 
             {isMultiDirectorate && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground block">
-                  واحدهای اداری مقصد مشارکت‌کننده <span className="text-destructive">*</span>
-                </label>
-                <MultiSearchableSelect
-                  options={directorates
-                    .filter((u) => Number(u.id) !== Number(form.requesting_unit_id))
-                    .map((u) => ({
-                      value: u.id,
-                      label: u.name,
-                      badge: u.code,
-                      icon: Building2,
-                    }))}
-                  value={form.target_unit_ids || []}
-                  onChange={(ids) => handleFieldChange('target_unit_ids', ids)}
-                  placeholder="انتخاب یا جستجوی واحدهای اداری مقصد..."
-                  searchPlaceholder="جستجوی نام یا کد واحد اداری مقصد..."
-                  emptyMessage="واحد اداری مقصدی با این مشخصات یافت نشد."
-                />
-                <p className="text-[11px] text-muted-foreground">حداقل دو ریاست مقصد را انتخاب کنید.</p>
-              </div>
+              <TargetDirectoratesField
+                units={units}
+                requesterId={Number(form.requesting_unit_id)}
+                value={form.target_unit_ids || []}
+                onChange={(ids) => handleFieldChange('target_unit_ids', ids)}
+              />
             )}
 
             {/* Subject */}

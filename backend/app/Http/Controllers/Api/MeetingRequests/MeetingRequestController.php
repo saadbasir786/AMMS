@@ -11,6 +11,7 @@ use App\Actions\MeetingRequests\ReturnMeetingRequest;
 use App\Actions\MeetingRequests\StartScheduling;
 use App\Actions\MeetingRequests\SubmitMeetingRequest;
 use App\Actions\MeetingRequests\UpdateInterDirectorateMeetingRequest;
+use App\Actions\MeetingRequests\UpdateMultiDirectorateMeetingRequest;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\MeetingRequests\FinalizeMeetingRequest;
 use App\Http\Requests\MeetingRequests\MeetingRequestIndexRequest;
@@ -136,8 +137,15 @@ class MeetingRequestController extends Controller
         ]);
     }
 
-    public function update(UpdateMeetingRequestRequest $request, MeetingRequest $meetingRequest, UpdateInterDirectorateMeetingRequest $interDirectorateUpdate)
+    public function update(UpdateMeetingRequestRequest $request, MeetingRequest $meetingRequest, UpdateInterDirectorateMeetingRequest $interDirectorateUpdate, UpdateMultiDirectorateMeetingRequest $multiUpdate)
     {
+        if ($meetingRequest->flow_type === 'MULTI_DIRECTORATE' && $meetingRequest->status === 'DRAFT') {
+            $this->authorize('multiDirectorateRequesterEdit', $meetingRequest);
+
+            return (new MeetingRequestResource($multiUpdate($request->user(), $meetingRequest, $request->validated())))
+                ->additional(['success' => true, 'message' => 'پیش‌نویس درخواست چندریاستی اصلاح شد.']);
+        }
+
         if ($meetingRequest->flow_type === self::INTER_DIRECTORATE_FLOW_TYPE) {
             $this->authorize('interDirectorateRequesterEdit', $meetingRequest);
 

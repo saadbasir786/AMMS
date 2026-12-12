@@ -6,6 +6,8 @@ import { meetingActionLabel } from '@/app/config/labels'
 
 const ACTION_LABELS: Record<string, string> = {
   CREATED: 'درخواست ایجاد شد',
+  UPDATED: 'تغییرات درخواست ذخیره شد',
+  SUBMITTED_FOR_REQUESTER_APPROVAL: 'درخواست برای تأیید ریاست درخواست‌کننده ارسال شد',
   SUBMITTED: 'ارسال برای بررسی و تأیید',
   RETURNED: 'جهت اصلاح برگشت داده شد',
   RESUBMITTED: 'درخواست پس از اصلاح مجدداً ارسال شد',

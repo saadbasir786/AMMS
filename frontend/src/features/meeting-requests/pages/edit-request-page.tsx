@@ -17,6 +17,9 @@ import { MultiCalendarDatePicker } from '@/components/ui/multi-calendar-date-pic
 import { TimePicker } from '@/components/ui/time-picker'
 import { api, apiData } from '@/lib/api-client'
 import { fetchAllPages } from '@/lib/fetch-all-pages'
+import { ParticipantPicker } from '@/shared/components'
+import { TargetDirectoratesField } from '../components/target-directorates-field'
+import { participatingEmployees } from '../lib/participating-employees'
 import { RequestActionsPanel } from '../components/request-actions-panel'
 import { RequestReturnNotice } from '../components/request-return-notice'
 import { interDirectorateReturn } from '../lib/inter-directorate-return'
@@ -66,6 +69,7 @@ export function EditRequestPage({
   const [units, setUnits] = useState<OrganizationalUnit[]>([])
   const [employees, setEmployees] = useState<EmployeeItem[]>([])
   const [venues, setVenues] = useState<ActiveVenueOption[]>([])
+  const [targetIds, setTargetIds] = useState<number[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [canResubmit, setCanResubmit] = useState(false)
@@ -96,10 +100,12 @@ export function EditRequestPage({
         const r = apiData(await api.get(`/meeting-requests/${requestId}`))
         if (!active) return
         const isInterDirectorate = r.flow_type === 'INTER_DIRECTORATE'
-        if (isInterDirectorate) {
+        const isMultiDirectorate = r.flow_type === 'MULTI_DIRECTORATE'
+        const hasDestinations = isInterDirectorate || isMultiDirectorate
+        if (hasDestinations) {
           const capabilities = await fetchMeetingRequestActionCapabilities(requestId)
           if (!active) return
-          if (!capabilities?.edit) {
+          if (!capabilities?.edit || (isMultiDirectorate && r.status !== 'DRAFT')) {
             setError('ویرایش این درخواست برای شما در دسترس نیست.')
             return
           }
@@ -111,21 +117,24 @@ export function EditRequestPage({
           fetchAllPages<EmployeeItem>('/employees'),
           isInterDirectorate
             ? null
-            : api.get('/meeting-venues', { params: { per_page: 50 } }).catch(() => null),
+            : fetchAllPages<ActiveVenueOption>('/meeting-venues').catch(() => []),
         ])
         if (!active) return
         setRequest(r)
         setUnits(apiData(unitsRes) || [])
         setEmployees(empRes)
-        setVenues(apiData(venueRes) || [])
+        setVenues(venueRes || [])
+        setTargetIds((r.units || [])
+          .filter((unit: { role: string }) => unit.role === 'TARGET')
+          .map((unit: { organizational_unit_id: number }) => Number(unit.organizational_unit_id)))
         setForm({
           subject: r.subject || '',
           purpose: r.purpose || 'COORDINATION',
           description: r.description || '',
           priority: r.priority || 'NORMAL',
           preferred_date: r.preferred_date ? r.preferred_date.slice(0, 10) : '',
-          preferred_start_time: r.preferred_start_time?.slice(0, 5) ?? (isInterDirectorate ? '' : '09:00'),
-          estimated_duration_minutes: r.estimated_duration_minutes ?? (isInterDirectorate ? '' : 60),
+          preferred_start_time: r.preferred_start_time?.slice(0, 5) ?? (hasDestinations ? '' : '09:00'),
+          estimated_duration_minutes: r.estimated_duration_minutes ?? (hasDestinations ? '' : 60),
           proposed_location: r.proposed_location || '',
           participant_ids: proposedParticipantIds(r.participants),
         })
@@ -141,6 +150,8 @@ export function EditRequestPage({
   }, [id])
 
   const isInterDirectorate = request?.flow_type === 'INTER_DIRECTORATE'
+  const isMultiDirectorate = request?.flow_type === 'MULTI_DIRECTORATE'
+  const hasDestinations = isInterDirectorate || isMultiDirectorate
   const returned = interDirectorateReturn(request)
   const requiresReapproval = returned && request.status === 'RETURNED_BY_TARGET'
     && (form.subject.trim() !== request.subject || form.purpose !== request.purpose)
@@ -150,9 +161,22 @@ export function EditRequestPage({
     ? 'ذخیره تغییرات'
     : 'ذخیره تغییرات پیش‌نویس'
   const requesterUnitId = Number(request?.requesting_unit_id)
-  const targetUnitId = isInterDirectorate
-    ? Number(request.units?.find((unit: { role: string }) => unit.role === 'TARGET')?.organizational_unit_id)
-    : null
+  const targetUnitId = isInterDirectorate ? targetIds[0] : null
+
+  const multiEmployees = useMemo(
+    () => isMultiDirectorate ? participatingEmployees(employees, units, requesterUnitId, targetIds) : [],
+    [isMultiDirectorate, employees, units, requesterUnitId, targetIds],
+  )
+
+  const changeTargets = (ids: number[]) => {
+    const eligible = participatingEmployees(employees, units, requesterUnitId, ids)
+    const eligibleIds = new Set(eligible.map(employee => employee.id))
+    setTargetIds(ids)
+    setForm(previous => ({
+      ...previous,
+      participant_ids: previous.participant_ids.filter(id => eligibleIds.has(id)),
+    }))
+  }
 
   const allowedUnitIds = useMemo(() => {
     const ids = new Set<number>()
@@ -195,6 +219,10 @@ export function EditRequestPage({
       setError('عنوان یا موضوع جلسه الزامی است.')
       return
     }
+    if (isMultiDirectorate && targetIds.length < 2) {
+      setError('برای جلسهٔ چندریاستی حداقل دو ریاست مقصد انتخاب کنید.')
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -202,15 +230,17 @@ export function EditRequestPage({
       const initialParticipantIds = proposedParticipantIds(request.participants)
       const participantsChanged = participant_ids.length !== initialParticipantIds.length
         || participant_ids.some((id) => !initialParticipantIds.includes(id))
-      const saved = apiData(await api.put(`/meeting-requests/${id}`, {
+      const endpoint = isMultiDirectorate ? `/meeting-requests/${id}/multi` : `/meeting-requests/${id}`
+      const saved = apiData(await api.put(endpoint, {
         ...fields,
+        ...(isMultiDirectorate ? { target_unit_ids: targetIds } : {}),
         preferred_date: fields.preferred_date || null,
         preferred_start_time: fields.preferred_start_time || null,
         estimated_duration_minutes: fields.estimated_duration_minutes === '' ? null : fields.estimated_duration_minutes,
-        ...(!isInterDirectorate || participantsChanged ? { participant_ids } : {}),
+        ...(!hasDestinations || participantsChanged ? { participant_ids } : {}),
       }))
 
-      if (submitForReview && !isInterDirectorate) {
+      if (submitForReview && !hasDestinations) {
         await api.post(`/meeting-requests/${id}/submit`)
       }
       // A material correction after a target return already starts requester reapproval.
@@ -251,8 +281,8 @@ export function EditRequestPage({
         }
       />
 
-      {(request?.flow_type === 'INTERNAL_DIRECTORATE' || isInterDirectorate) && (
-        <SchedulingStageBar status={request.status} participatingDirectorates={isInterDirectorate} />
+      {(request?.flow_type === 'INTERNAL_DIRECTORATE' || hasDestinations) && (
+        <SchedulingStageBar status={request.status} participatingDirectorates={hasDestinations} />
       )}
 
       {/* Error Alert */}
@@ -295,6 +325,15 @@ export function EditRequestPage({
               </CardHeader>
 
               <CardContent className="p-4 sm:p-5 space-y-4 text-xs">
+                {isMultiDirectorate && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="space-y-1.5">
+                      <label className="font-bold text-foreground block">ریاست درخواست‌کننده</label>
+                      <Input readOnly value={request.requesting_unit?.name || ''} className="h-9.5 text-xs rounded-xl bg-muted" />
+                    </div>
+                    <TargetDirectoratesField units={units} requesterId={requesterUnitId} value={targetIds} onChange={changeTargets} />
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <label className="font-bold text-foreground block">
                     عنوان و موضوع جلسه <span className="text-rose-500">*</span>
@@ -390,7 +429,7 @@ export function EditRequestPage({
                       onChange={(e) =>
                         setForm({
                           ...form,
-                          estimated_duration_minutes: isInterDirectorate && e.target.value === ''
+                          estimated_duration_minutes: hasDestinations && e.target.value === ''
                             ? ''
                             : Number(e.target.value),
                         })
@@ -402,7 +441,7 @@ export function EditRequestPage({
 
                 <div className="space-y-1.5">
                   <label className="font-bold text-foreground block">محل پیشنهادی برگزاری</label>
-                  {request?.flow_type === 'INTERNAL_DIRECTORATE' ? (
+                  {request?.flow_type === 'INTERNAL_DIRECTORATE' || isMultiDirectorate ? (
                     <ProposedLocationField
                       value={form.proposed_location}
                       venues={venues}
@@ -422,12 +461,21 @@ export function EditRequestPage({
             <Card className="border border-border/70 shadow-xs">
               <CardHeader className="p-4 sm:p-5 border-b border-border/60">
                 <h3 className="text-xs sm:text-sm font-bold text-foreground">
-                  {isInterDirectorate ? 'اشتراک‌کنندگان پیشنهادی دو ریاست' : 'اعضای نامزدشده از سوی ریاست درخواست‌کننده'}
+                  {hasDestinations ? 'اشتراک‌کنندگان پیشنهادی' : 'اعضای نامزدشده از سوی ریاست درخواست‌کننده'}
                 </h3>
               </CardHeader>
 
               <CardContent className="p-4 sm:p-5 space-y-3 text-xs">
-                {selectableEmployees.length === 0 ? (
+                {isMultiDirectorate ? (
+                  <ParticipantPicker
+                    employees={multiEmployees}
+                    selectedIds={form.participant_ids}
+                    onChange={ids => setForm(previous => ({ ...previous, participant_ids: ids }))}
+                    placeholder="انتخاب اشتراک‌کنندگان پیشنهادی..."
+                    searchPlaceholder="جستجو با نام کارمند، ریاست یا شمارهٔ کارمندی..."
+                    emptyMessage="کارمندی با این مشخصات در ریاست‌های انتخاب‌شده یافت نشد."
+                  />
+                ) : selectableEmployees.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-2">
                     {isInterDirectorate
                       ? 'کارمندی از دو ریاست برای انتخاب یافت نشد.'
@@ -487,7 +535,7 @@ export function EditRequestPage({
                 </p>
               )}
               <Button
-                disabled={busy || !form.subject.trim()}
+                disabled={busy || !form.subject.trim() || (isMultiDirectorate && targetIds.length < 2)}
                 onClick={() => handleSave()}
                 className="w-full h-9.5 text-xs font-semibold rounded-xl gap-2 bg-primary hover:bg-primary/90 text-white shadow-xs"
               >
@@ -495,7 +543,7 @@ export function EditRequestPage({
                 <span>{busy ? 'در حال ذخیره…' : saveLabel}</span>
               </Button>
 
-              {(!isInterDirectorate || (returned && canResubmit && !requiresReapproval)) && (
+              {(!hasDestinations || (returned && canResubmit && !requiresReapproval)) && (
                 <Button
                   variant="outline"
                   disabled={busy || !form.subject.trim()}

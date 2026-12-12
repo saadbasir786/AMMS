@@ -24,6 +24,8 @@ class MeetingRequestActionCapabilities
         $canEdit = match ($request->flow_type) {
             'INTERNAL_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('update', $request)),
             'INTER_DIRECTORATE' => $this->allows(fn (): bool => $gate->allows('interDirectorateRequesterEdit', $request)),
+            'MULTI_DIRECTORATE' => $request->status === 'DRAFT'
+                && $this->allows(fn (): bool => $gate->allows('multiDirectorateRequesterEdit', $request)),
             default => false,
         };
 
@@ -32,7 +34,9 @@ class MeetingRequestActionCapabilities
             'resubmit' => $canEdit && $request->flow_type === 'INTER_DIRECTORATE'
                 && in_array($request->status, ['RETURNED_TO_REQUESTER', 'RETURNED_BY_TARGET'], true)
                 && $actor->can('meeting-request.resubmit'),
-            'submit' => $isInternal && $this->allows(fn (): bool => $gate->allows('submit', $request)),
+            'submit' => $request->flow_type === 'MULTI_DIRECTORATE'
+                ? $canEdit && $actor->can('meeting-request.submit')
+                : $isInternal && $this->allows(fn (): bool => $gate->allows('submit', $request)),
             'approve' => $isInternal && $this->allows(fn (): bool => $gate->allows('approveInternal', $request)),
             'approve_with_delegation' => $isInternal
                 && app(InternalMeetingApprovalDelegation::class)->scopeFor($actor, $request) !== null,

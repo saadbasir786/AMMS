@@ -181,6 +181,8 @@ export function RequestDetailPage({
         targets={targets}
         targetCapabilities={targetCapabilities}
         canRequesterManage={canRequesterManage}
+        canSubmitDraft={capabilities?.submit === true}
+        onEdit={capabilities?.edit ? () => navigate(`/meeting-requests/${request.id}/edit`) : undefined}
         canRequesterApprove={canRequesterApprove}
         canEnterScheduling={canEnterScheduling}
         purposeLabels={purposeLabels}

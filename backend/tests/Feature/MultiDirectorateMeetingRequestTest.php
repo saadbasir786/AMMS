@@ -22,6 +22,73 @@ class MultiDirectorateMeetingRequestTest extends TestCase
         $this->seed();
     }
 
+    public function test_multi_draft_edits_require_the_requesting_creator_and_explicit_submission(): void
+    {
+        $this->putJson('/api/meeting-requests/1/multi', [])->assertUnauthorized();
+        $ctx = $this->createDraftContext();
+        $draft = $ctx['request'];
+        $uri = "/api/meeting-requests/{$draft->id}";
+        $changes = [
+            'subject' => 'هماهنگی بودجهٔ سالانه',
+            'purpose' => 'DECISION',
+            'participant_ids' => [$ctx['financeEmployee']->id],
+        ];
+
+        foreach ([$ctx['financeExec'], $ctx['techDirector']] as $other) {
+            $this->actingAs($other, 'sanctum')->getJson("{$uri}/action-capabilities")
+                ->assertOk()->assertJsonPath('data.edit', false)->assertJsonPath('data.submit', false);
+            $this->putJson("{$uri}/multi", $changes)->assertForbidden();
+            $this->putJson($uri, $changes)->assertForbidden();
+        }
+        $this->actingAs($ctx['techExec'], 'sanctum')->getJson("{$uri}/action-capabilities")
+            ->assertOk()->assertJsonPath('data.edit', true)->assertJsonPath('data.submit', true);
+        $this->putJson("{$uri}/multi", $changes)->assertOk()
+            ->assertJsonPath('data.status', 'DRAFT')->assertJsonPath('data.request_number', null)
+            ->assertJsonPath('data.subject', $changes['subject'])->assertJsonPath('data.purpose', 'DECISION')
+            ->assertJsonCount(1, 'data.participants')->assertJsonCount(1, 'data.nominations')
+            ->assertJsonPath('data.nominations.0.employee_id', $ctx['financeEmployee']->id);
+        $this->putJson("{$uri}/multi", ['description' => 'شرح تکمیلی'])->assertOk()
+            ->assertJsonPath('data.status', 'DRAFT')->assertJsonCount(1, 'data.participants');
+        $this->assertDatabaseHas('meeting_request_actions', [
+            'meeting_request_id' => $draft->id, 'actor_id' => $ctx['techExec']->id,
+            'action' => 'UPDATED', 'from_status' => 'DRAFT', 'to_status' => 'DRAFT',
+        ]);
+        $this->assertDatabaseMissing('amms_notifications', [
+            'user_id' => $ctx['techDirector']->id, 'type' => 'MULTI_DIRECTORATE_MEETING_REQUEST',
+        ]);
+        $this->postJson("{$uri}/submit-multi")->assertOk()->assertJsonPath('data.status', 'PENDING_REQUESTER_APPROVAL');
+        $this->assertNotEmpty($draft->fresh()->request_number);
+        $this->getJson("{$uri}/action-capabilities")->assertOk()
+            ->assertJsonPath('data.edit', false)->assertJsonPath('data.submit', false);
+        $this->putJson("{$uri}/multi", ['subject' => 'تغییر پس از ارسال'])->assertForbidden();
+    }
+
+    public function test_multi_draft_target_change_keeps_reviews_and_participants_in_scope(): void
+    {
+        $ctx = $this->createDraftContext();
+        $draft = $ctx['request'];
+        $uri = "/api/meeting-requests/{$draft->id}/multi";
+        $newTarget = OrganizationalUnit::create([
+            'organization_id' => $ctx['tech']->organization_id, 'unit_type' => 'DIRECTORATE',
+            'name' => 'ریاست پلان', 'code' => 'PLAN-TEST', 'status' => 'ACTIVE',
+        ]);
+        $ctx['hrDirector']->roleScopes()->create([
+            'role_id' => $ctx['hrDirector']->roleScopes()->firstOrFail()->role_id,
+            'organizational_unit_id' => $newTarget->id,
+        ]);
+        $targets = [$ctx['finance']->id, $newTarget->id];
+        $this->putJson($uri, ['target_unit_ids' => [$newTarget->id]])->assertUnprocessable();
+        $this->putJson($uri, ['target_unit_ids' => $targets])->assertUnprocessable();
+        $this->assertSame(3, $draft->participants()->count());
+        $this->putJson($uri, [
+            'target_unit_ids' => $targets,
+            'participant_ids' => [$ctx['financeEmployee']->id, $ctx['techEmployee']->id],
+        ])->assertOk()->assertJsonPath('data.status', 'DRAFT')->assertJsonCount(2, 'data.nominations');
+        $this->assertEqualsCanonicalizing($targets, $draft->units()->where('role', 'TARGET')->pluck('organizational_unit_id')->all());
+        $this->assertEqualsCanonicalizing($targets, $draft->unitReviews()->pluck('organizational_unit_id')->all());
+        $this->assertFalse($draft->participants()->where('employee_id', $ctx['hrEmployee']->id)->exists());
+    }
+
     public function test_three_directorate_request_completes_multilateral_workflow(): void
     {
         $techExec = User::where('email', 'tech.exec@example.test')->firstOrFail();
