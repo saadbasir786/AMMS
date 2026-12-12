@@ -122,9 +122,16 @@ export function MeetingDetailSummary({ meeting }: MeetingDetailSummaryProps) {
               <BookmarkCheck className="size-3.5 text-primary" />
               آجندا و دستور کار رسمی جلسه:
             </span>
-            <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
+            {meeting.request?.flow_type === 'INTER_DIRECTORATE' && meeting.agenda_items?.length ? (
+              <ol className="list-decimal space-y-2 ps-5 text-xs">
+                {meeting.agenda_items.map((item) => <li key={item.id}>
+                  <strong>{item.title}</strong>
+                  {item.description && <p className="whitespace-pre-wrap text-muted-foreground">{item.description}</p>}
+                </li>)}
+              </ol>
+            ) : <p className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">
               {meeting.agenda}
-            </p>
+            </p>}
           </div>
         )}
 

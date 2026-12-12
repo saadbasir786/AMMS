@@ -16,6 +16,10 @@ class FinalizeInterDirectorateMeetingRequest extends FormRequest
         return [
             'chairperson_employee_id' => ['required', 'integer', 'exists:employees,id'],
             'agenda' => ['nullable', 'string'],
+            'agenda_items' => ['nullable', 'array', 'list', 'max:100'],
+            'agenda_items.*' => ['array:title,description'],
+            'agenda_items.*.title' => ['required', 'string', 'max:500'],
+            'agenda_items.*.description' => ['nullable', 'string', 'max:10000'],
             'target_coordinator_user_id' => ['nullable', 'integer', 'exists:users,id'],
             'meeting_date' => ['prohibited'],
             'start_time' => ['prohibited'],

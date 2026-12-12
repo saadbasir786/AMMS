@@ -68,16 +68,42 @@ class InterAndMultiDirectorateAuditTest extends TestCase
         ])->assertUnprocessable();
         $this->assertSame(0, Meeting::where('meeting_request_id', $request->id)->count());
 
-        $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/finalize-inter-directorate", [
-            'chairperson_employee_id' => $techEmployee->id,
-            'agenda' => 'آجندا',
-        ])->assertOk();
+        $uri = "/api/meeting-requests/{$request->id}";
+        $payload = [
+            'chairperson_employee_id' => $financeEmployee->id,
+            'agenda_items' => [
+                ['title' => 'گزارش ریاست مقصد', 'description' => 'ارائهٔ نتایج بررسی'],
+                ['title' => 'تعیین مسئولان پیگیری'],
+            ],
+        ];
+        foreach ([$financeExec, $techDirector] as $viewer) {
+            $this->actingAs($viewer, 'sanctum')->getJson("{$uri}/action-capabilities")->assertOk()
+                ->assertJsonPath('data.bilateral_scheduling.finalize', false);
+            $this->postJson("{$uri}/finalize-inter-directorate", $payload)->assertForbidden();
+        }
+        $this->actingAs($techExec, 'sanctum')->getJson("{$uri}/action-capabilities")->assertOk()
+            ->assertJsonPath('data.bilateral_scheduling.finalize', true);
+        $this->postJson("{$uri}/finalize-inter-directorate", [
+            'chairperson_employee_id' => $financeEmployee->id, 'agenda_items' => [['description' => 'بدون عنوان']],
+        ])->assertUnprocessable()->assertJsonValidationErrors('agenda_items.0.title');
+        $outsider = User::where('email', 'hr.exec@example.test')->firstOrFail();
+        $this->postJson("{$uri}/finalize-inter-directorate", ['chairperson_employee_id' => $outsider->employee_id])
+            ->assertUnprocessable()->assertJsonPath('code', 'INVALID_CHAIRPERSON');
+        $this->postJson("{$uri}/finalize-inter-directorate", $payload)->assertOk()
+            ->assertJsonPath('data.chairperson.id', $financeEmployee->id)
+            ->assertJsonPath('data.agenda_items.0.description', 'ارائهٔ نتایج بررسی')
+            ->assertJsonPath('data.agenda_items.1.sequence_number', 2);
 
         $meeting = Meeting::where('meeting_request_id', $request->id)->firstOrFail();
         $this->assertSame($scheduledDate, $meeting->meeting_date->format('Y-m-d'));
         $this->assertSame('14:00', substr((string) $meeting->start_time, 0, 5));
         $this->assertSame('15:30', substr((string) $meeting->end_time, 0, 5));
         $this->assertSame('تالار رسمی مشترک', $meeting->location);
+        $this->assertSame("1. گزارش ریاست مقصد\n2. تعیین مسئولان پیگیری", $meeting->agenda);
+        $this->getJson("/api/meetings/{$meeting->id}")->assertOk()
+            ->assertJsonPath('data.agenda_items.1.title', 'تعیین مسئولان پیگیری');
+        $this->postJson("{$uri}/finalize-inter-directorate", $payload)->assertUnprocessable();
+        $this->assertSame(1, Meeting::where('meeting_request_id', $request->id)->count());
     }
 
     public function test_flow02_material_change_after_target_return_requires_requester_reapproval(): void

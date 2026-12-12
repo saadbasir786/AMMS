@@ -26,7 +26,9 @@ type ScheduleReviewCardProps = {
   onAgendaItemsChange: (items: Array<{ title: string; description: string }>) => void
   endTime: string
   busy: boolean
-  onFinalize: () => Promise<void>
+  chairpersonPicker?: React.ReactNode
+  finalizeDisabled?: boolean
+  onFinalize?: () => Promise<void>
 }
 
 export function ScheduleReviewCard({
@@ -37,6 +39,8 @@ export function ScheduleReviewCard({
   onAgendaItemsChange,
   endTime,
   busy,
+  chairpersonPicker,
+  finalizeDisabled,
   onFinalize,
 }: ScheduleReviewCardProps) {
   const chairperson = employees.find(
@@ -55,7 +59,7 @@ export function ScheduleReviewCard({
               بازبینی مشخصات و ایجاد جلسه رسمی
             </h3>
             <p className="text-[11px] text-muted-foreground">
-              برنامه زمان‌بندی تأیید شده است؛ درج دستورکار نهایی و صدور جلسه
+              {onFinalize ? 'برنامهٔ زمان‌بندی تأیید شده است.' : 'صدور جلسه بر عهدهٔ مدیریت اجرائیهٔ ریاست درخواست‌کننده است.'}
             </p>
           </div>
         </div>
@@ -94,9 +98,9 @@ export function ScheduleReviewCard({
           {/* Chairperson */}
           <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-border/50 sm:col-span-2 lg:col-span-3">
             <span className="text-[10px] text-muted-foreground block mb-0.5">رئیس جلسه</span>
-            <strong className="font-bold text-foreground block">
+            {chairpersonPicker ?? <strong className="font-bold text-foreground block">
               {chairperson ? `${chairperson.full_name} (${chairperson.unit?.name || 'واحد سازمانی'})` : '—'}
-            </strong>
+            </strong>}
           </div>
         </div>
 
@@ -130,6 +134,7 @@ export function ScheduleReviewCard({
         </div>
 
         {/* Structured official agenda */}
+        {onFinalize && <>
         <div className="space-y-1.5 pt-2 border-t border-border/50">
           <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
             <FileText className="size-4 text-primary" />
@@ -155,6 +160,8 @@ export function ScheduleReviewCard({
                 </div>
                 <Input
                   value={item.title}
+                  maxLength={500}
+                  aria-invalid={!!item.description.trim() && !item.title.trim()}
                   onChange={(e) => {
                     const next = [...agendaItems]
                     next[index] = { ...next[index], title: e.target.value }
@@ -163,8 +170,10 @@ export function ScheduleReviewCard({
                   placeholder="عنوان بند آجندا..."
                   className="h-9 text-xs rounded-xl"
                 />
+                {item.description.trim() && !item.title.trim() && <p className="text-xs text-destructive">برای این توضیح، عنوان بند اجندا را نیز وارد کنید.</p>}
                 <Textarea
                   rows={2}
+                  maxLength={10000}
                   value={item.description}
                   onChange={(e) => {
                     const next = [...agendaItems]
@@ -181,6 +190,7 @@ export function ScheduleReviewCard({
             type="button"
             variant="outline"
             size="sm"
+            disabled={agendaItems.length >= 100}
             onClick={() => onAgendaItemsChange([...agendaItems, { title: '', description: '' }])}
             className="h-8 text-xs font-semibold rounded-xl"
           >
@@ -193,7 +203,7 @@ export function ScheduleReviewCard({
           <Button
             type="button"
             className="h-9.5 px-5 text-xs font-semibold rounded-xl gap-2 bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
-            disabled={busy}
+            disabled={busy || finalizeDisabled}
             onClick={onFinalize}
           >
             {busy ? (
@@ -204,6 +214,7 @@ export function ScheduleReviewCard({
             <span>ایجاد و صدور جلسه رسمی</span>
           </Button>
         </div>
+        </>}
       </CardContent>
     </Card>
   )

@@ -27,6 +27,7 @@ export function InterDirectorateRequestDetailView({
   onAction,
   canResubmit,
   canManageParticipants,
+  canIssueMeeting,
   onEdit,
 }: {
   request: any
@@ -41,6 +42,7 @@ export function InterDirectorateRequestDetailView({
   onAction: (url: string, body?: any) => Promise<void>
   canResubmit: boolean
   canManageParticipants: boolean
+  canIssueMeeting: boolean
   onEdit?: () => void
 }) {
   const [reason, setReason] = useState('')
@@ -133,7 +135,12 @@ export function InterDirectorateRequestDetailView({
         {canManageParticipants && <Button asChild variant="outline" className="w-full"><a href={`/meeting-requests/${request.id}/scheduling`}>معرفی و تأیید اشتراک‌کنندگان</a></Button>}
       </>
     }
-    if (['SCHEDULING','SCHEDULE_CONFIRMED'].includes(request.status) && (canRequesterExec || canTargetExec)) {
+    if (request.status === 'SCHEDULE_CONFIRMED' && (canIssueMeeting || canRequesterExec || canTargetExec)) {
+      return <Button asChild className="w-full"><a href={`/meeting-requests/${request.id}/scheduling`}>
+        {canIssueMeeting ? 'بازبینی و صدور جلسهٔ رسمی' : 'مشاهدهٔ زمان‌بندی تأییدشده'}
+      </a></Button>
+    }
+    if (request.status === 'SCHEDULING' && (canRequesterExec || canTargetExec)) {
       return <Button asChild className="w-full"><a href={`/meeting-requests/${request.id}/scheduling`}>ورود به فضای زمان‌بندی</a></Button>
     }
     return null

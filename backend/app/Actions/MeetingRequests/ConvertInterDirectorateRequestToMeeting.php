@@ -11,6 +11,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use App\Support\CentralScheduleConflictService;
+use App\Support\MeetingAgenda;
 
 class ConvertInterDirectorateRequestToMeeting
 {
@@ -47,6 +48,7 @@ class ConvertInterDirectorateRequestToMeeting
                 ->addMinutes((int) $locked->scheduled_duration_minutes)
                 ->format('H:i');
 
+            $agendaItems = $data['agenda_items'] ?? [];
             $meeting = Meeting::create([
                 'meeting_request_id' => $locked->id,
                 'meeting_number' => $this->nextNumber('meetings', 'MT'),
@@ -62,9 +64,10 @@ class ConvertInterDirectorateRequestToMeeting
                 'venue_type' => $locked->scheduled_venue_type ?: 'EXTERNAL_LOCATION',
                 'venue_id' => $locked->scheduled_venue_id,
                 'venue_snapshot' => $locked->scheduled_venue_snapshot,
-                'agenda' => $data['agenda'] ?? null,
+                'agenda' => $data['agenda'] ?? MeetingAgenda::summary($agendaItems),
                 'status' => 'SCHEDULED',
             ]);
+            MeetingAgenda::storeItems($meeting, $agendaItems);
             $meeting->units()->createMany([
                 ['organizational_unit_id' => $requester->id, 'role' => 'REQUESTING'],
                 ['organizational_unit_id' => $target->id, 'role' => 'PARTICIPATING'],
@@ -95,7 +98,7 @@ class ConvertInterDirectorateRequestToMeeting
             foreach ($recipientIds as $recipientId) {
                 $this->notifyUser((int) $recipientId, 'جلسهٔ بین‌ریاستی ایجاد شد', 'جلسه پس از تکمیل تأییدها و زمان‌بندی ایجاد و نهایی شد.', $locked);
             }
-            return $meeting->fresh(['request.units.unit', 'units.unit', 'participants.employee', 'chairperson']);
+            return $meeting->fresh(['request.units.unit', 'units.unit', 'participants.employee', 'chairperson', 'agendaItems']);
         });
     }
 }

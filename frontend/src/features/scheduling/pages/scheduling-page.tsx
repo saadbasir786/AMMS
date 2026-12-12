@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom'
 import { ArrowRight, RotateCw, AlertCircle } from 'lucide-react'
 import { PageHeader } from '@/components/amms/page-header'
 import { Button } from '@/components/ui/button'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { api, apiData } from '@/lib/api-client'
@@ -211,7 +212,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
   }, [form.start_time, form.duration_minutes, request])
 
   useEffect(() => {
-    if (!id || !form.meeting_date || !form.start_time || !endTime || !form.chairperson_employee_id) return
+    if (!id || request?.flow_type === 'INTER_DIRECTORATE' || !form.meeting_date || !form.start_time || !endTime || !form.chairperson_employee_id) return
     let cancelled = false
     api.get(`/meeting-requests/${id}/schedule-conflicts`, { params: {
       meeting_date: form.meeting_date, start_time: form.start_time, end_time: endTime,
@@ -219,7 +220,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
       chairperson_employee_id: Number(form.chairperson_employee_id), participant_ids: form.participant_ids,
     }}).then((response) => { if (!cancelled) setConflictResult(apiData(response)) }).catch(() => {})
     return () => { cancelled = true }
-  }, [id, form.meeting_date, form.start_time, endTime, form.chairperson_employee_id, form.participant_ids, form.location, form.venue_type, form.venue_id])
+  }, [id, request?.flow_type, form.meeting_date, form.start_time, endTime, form.chairperson_employee_id, form.participant_ids, form.location, form.venue_type, form.venue_id])
 
   // Final participants list for review
   const isBilateral = request?.flow_type === 'INTER_DIRECTORATE'
@@ -315,14 +316,24 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
 
   // Finalize meeting handler
   const handleFinalize = async () => {
-    if (!id) return
+    if (!id || busy) return
     setBusy(true)
     setError(null)
     try {
+      const agendaItems = form.agenda_items
+        .map((item) => ({ title: item.title.trim(), description: item.description.trim() }))
+        .filter((item) => item.title || item.description)
+      if (isBilateral) {
+        if (!bilateral?.finalize || !form.chairperson_employee_id) return
+        const meeting = apiData(await api.post(`/meeting-requests/${id}/finalize-inter-directorate`, {
+          chairperson_employee_id: Number(form.chairperson_employee_id),
+          agenda_items: agendaItems,
+        }))
+        navigate(`/meetings/${meeting.id}`, { replace: true })
+        return
+      }
       let endpoint = `/meeting-requests/${id}/finalize`
-      if (request?.flow_type === 'INTER_DIRECTORATE') {
-        endpoint = `/meeting-requests/${id}/finalize-inter-directorate`
-      } else if (request?.flow_type === 'MULTI_DIRECTORATE') {
+      if (request?.flow_type === 'MULTI_DIRECTORATE') {
         endpoint = `/meeting-requests/${id}/finalize-multi`
       } else if (request?.flow_type === 'DIRECTORATE_WITH_HIGH_AUTHORITY') {
         endpoint = `/meeting-requests/${id}/finalize-high-authority`
@@ -337,9 +348,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
         venue_id: request.scheduled_venue_id || form.venue_id || undefined,
         chairperson_employee_id: Number(request.scheduled_chairperson_employee_id || form.chairperson_employee_id),
         agenda: form.agenda || form.agenda_items.map((item, index) => `${index + 1}. ${item.title}`).filter(Boolean).join('\n'),
-        agenda_items: form.agenda_items
-          .map((item) => ({ title: item.title.trim(), description: item.description.trim() }))
-          .filter((item) => item.title),
+        agenda_items: agendaItems.filter((item) => item.title),
       })
       navigate(`/meeting-requests/${id}`)
     } catch (err: any) {
@@ -364,6 +373,11 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
     organizational_unit_id: u.organizational_unit_id,
     role: u.role as BilateralSide,
   })) || []
+  const chairOptions = isBilateral && bilateral?.finalize
+    ? employees.filter((employee) => employee.status === 'ACTIVE' && requestUnits.some((unit: { id: number }) =>
+      employee.unit_scope_ids?.includes(Number(unit.id))
+    )).map((employee) => ({ value: employee.id, label: employee.full_name, description: employee.unit?.name }))
+    : []
   const proposalUnits = isBilateral
     ? requestUnits.filter((unit: { role: BilateralSide }) => bilateral?.sides[unit.role]?.propose)
     : requestUnits
@@ -509,7 +523,14 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
                 onAgendaItemsChange={(items) => handleFieldChange('agenda_items', items)}
                 endTime={endTime}
                 busy={busy}
-                onFinalize={handleFinalize}
+                chairpersonPicker={isBilateral && bilateral?.finalize ? (
+                  <SearchableSelect options={chairOptions} value={form.chairperson_employee_id}
+                    onChange={(value) => handleFieldChange('chairperson_employee_id', value)}
+                    disabled={busy} placeholder="انتخاب رئیس جلسه" searchPlaceholder="جستجوی کارمند دو ریاست" />
+                ) : undefined}
+                finalizeDisabled={isBilateral && (!chairOptions.some((option) => option.value === Number(form.chairperson_employee_id))
+                  || form.agenda_items.some((item) => item.description.trim() && !item.title.trim()))}
+                onFinalize={!isBilateral || bilateral?.finalize ? handleFinalize : undefined}
               />
             )}
           </section>

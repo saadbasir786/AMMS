@@ -13,6 +13,7 @@ use App\Models\OrganizationalUnit;
 use App\Models\User;
 use App\Support\InternalMeetingApprovalDelegation;
 use App\Support\CentralScheduleConflictService;
+use App\Support\MeetingAgenda;
 use App\Support\ScheduleVersionService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -208,13 +209,7 @@ class MeetingRequestService
                 'agenda' => $this->agendaText($data),
                 'status' => 'SCHEDULED',
             ]);
-            foreach ($this->agendaItems($data) as $index => $item) {
-                $meeting->agendaItems()->create([
-                    'sequence_number' => $index + 1,
-                    'title' => $item['title'],
-                    'description' => $item['description'],
-                ]);
-            }
+            MeetingAgenda::storeItems($meeting, $this->agendaItems($data));
             $meeting->units()->create([
                 'organizational_unit_id' => $locked->requesting_unit_id,
                 'role' => 'REQUESTING',
@@ -293,8 +288,7 @@ class MeetingRequestService
     {
         if (filled($data['agenda'] ?? null)) return trim((string) $data['agenda']);
 
-        $titles = collect($this->agendaItems($data))->pluck('title')->all();
-        return $titles === [] ? null : implode("\n", array_map(fn (string $title, int $index): string => ($index + 1).'. '.$title, $titles, array_keys($titles)));
+        return MeetingAgenda::summary($this->agendaItems($data));
     }
 
     private function action(MeetingRequest $request, User $actor, string $action, ?string $from, ?string $to, ?string $comment = null, array $metadata = []): void

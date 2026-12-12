@@ -74,6 +74,11 @@ class MeetingRequestActionCapabilities
         }
         return [
             'sides' => $sides,
+            'finalize' => $request->status === 'SCHEDULE_CONFIRMED'
+                && $request->requester_approved_by && $request->target_approved_by
+                && $request->lead_coordinator_unit_id && $request->lead_coordinator_user_id
+                && $request->requester_participants_confirmed_at && $request->target_participants_confirmed_at
+                && $actor->can('meeting.create') && $gate->allows('interDirectorateLeadCoordinate', $request),
             'start' => $request->status === 'BILATERAL_APPROVED' && $actor->can('meeting-schedule.propose')
                 && $gate->allows('interDirectorateLeadCoordinate', $request),
             'confirm_schedule' => $scheduling && $request->requester_participants_confirmed_at && $request->target_participants_confirmed_at

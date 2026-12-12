@@ -2,6 +2,7 @@ import { api, apiData } from '@/lib/api-client'
 
 export type BilateralSide = 'REQUESTER' | 'TARGET'
 export type BilateralSchedulingCapabilities = {
+  finalize: boolean
   start: boolean
   sides: Partial<Record<BilateralSide, { nominate: boolean; confirm: boolean; propose: boolean; accept: boolean }>>
   confirm_schedule: boolean
