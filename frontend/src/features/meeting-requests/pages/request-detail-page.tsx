@@ -127,68 +127,45 @@ export function RequestDetailPage({
     )
   }
 
-  if (!request) return null
+  if (!request || !capabilities) return null
 
-  // Specialized Flow Views
+  const requester = request.units?.find((u: any) => u.role === 'REQUESTER')
+  const target = request.units?.find((u: any) => u.role === 'TARGET')
+  const actions = (
+    <RequestActionsCard
+      key={request.id}
+      request={request}
+      capabilities={capabilities}
+      onAction={handleAction}
+      onReload={loadData}
+      onEdit={() => navigate(`/meeting-requests/${request.id}/edit`)}
+      canRequesterExec={hasRole(currentUser, 'EXECUTIVE_MANAGEMENT', Number(requester?.organizational_unit_id))}
+      canTargetExec={hasRole(currentUser, 'EXECUTIVE_MANAGEMENT', Number(target?.organizational_unit_id))}
+    />
+  )
+
   if (request.flow_type === 'INTER_DIRECTORATE') {
-    const requester = request.units?.find((u: any) => u.role === 'REQUESTER')
-    const target = request.units?.find((u: any) => u.role === 'TARGET')
-    const reqUnitId = Number(requester?.organizational_unit_id)
-    const tgtUnitId = Number(target?.organizational_unit_id)
-
     return (
       <InterDirectorateRequestDetailView
         request={request}
         requester={requester}
         target={target}
-        canRequesterExec={hasRole(currentUser, 'EXECUTIVE_MANAGEMENT', reqUnitId)}
-        canRequesterDirector={hasRole(currentUser, 'DIRECTOR', reqUnitId)}
-        canTargetExec={hasRole(currentUser, 'EXECUTIVE_MANAGEMENT', tgtUnitId)}
-        canTargetDirector={hasRole(currentUser, 'DIRECTOR', tgtUnitId)}
+        actions={actions}
         purposeLabels={purposeLabels}
         priorityLabels={priorityLabels}
-        onAction={handleAction}
-        canSubmitDraft={capabilities?.submit === true}
-        canResubmit={capabilities?.resubmit === true}
-        canIssueMeeting={capabilities?.bilateral_scheduling?.finalize === true}
-        canManageParticipants={Object.values(capabilities?.bilateral_scheduling?.sides || {}).some((side) => side.nominate || side.confirm)}
-        onEdit={capabilities?.edit
-          ? () => navigate(`/meeting-requests/${request.id}/edit`)
-          : undefined}
       />
     )
   }
 
   if (request.flow_type === 'MULTI_DIRECTORATE') {
-    const requester = request.units?.find((u: any) => u.role === 'REQUESTER')
-    const targets = request.units?.filter((u: any) => u.role === 'TARGET') || []
-    const reqUnitId = Number(requester?.organizational_unit_id)
-    const canRequesterManage = hasRole(currentUser, 'EXECUTIVE_MANAGEMENT', reqUnitId)
-    const canRequesterApprove = hasRole(currentUser, 'DIRECTOR', reqUnitId)
-    const targetCapabilities = targets.map((t: any) => {
-      const uid = Number(t.organizational_unit_id)
-      return {
-        unitId: uid,
-        canStartReview: hasRole(currentUser, 'EXECUTIVE_MANAGEMENT', uid),
-        canDecide: hasRole(currentUser, 'DIRECTOR', uid),
-      }
-    })
-    const canEnterScheduling = ['SCHEDULING', 'SCHEDULE_CONFIRMED'].includes(request.status)
-
     return (
       <MultiDirectorateRequestDetailView
         request={request}
         requester={requester}
-        targets={targets}
-        targetCapabilities={targetCapabilities}
-        canRequesterManage={canRequesterManage}
-        canSubmitDraft={capabilities?.submit === true}
-        onEdit={capabilities?.edit ? () => navigate(`/meeting-requests/${request.id}/edit`) : undefined}
-        canRequesterApprove={canRequesterApprove}
-        canEnterScheduling={canEnterScheduling}
+        targets={request.units?.filter((u: any) => u.role === 'TARGET') || []}
+        actions={actions}
         purposeLabels={purposeLabels}
         priorityLabels={priorityLabels}
-        onAction={handleAction}
       />
     )
   }
@@ -306,26 +283,7 @@ export function RequestDetailPage({
       request={request}
       purposeLabels={purposeLabels}
       priorityLabels={priorityLabels}
-      actions={
-        <RequestActionsCard
-          request={request}
-          capabilities={capabilities || {
-            edit: false,
-            resubmit: false,
-            submit: false,
-            approve: false,
-            approve_with_delegation: false,
-            return_for_revision: false,
-            reject: false,
-            start_scheduling: false,
-            open_scheduling: false,
-            finalize: false,
-          }}
-          onAction={handleAction}
-          onEdit={() => navigate(`/meeting-requests/${request.id}/edit`)}
-          onScheduling={() => navigate(`/meeting-requests/${request.id}/scheduling`)}
-        />
-      }
+      actions={actions}
     >
       <RequestParticipantsCard participants={request.participants} />
     </RequestDetailLayout>

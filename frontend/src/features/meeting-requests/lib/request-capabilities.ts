@@ -8,15 +8,19 @@ export type BilateralSchedulingCapabilities = {
   confirm_schedule: boolean
 }
 
-export type MeetingRequestActionCapabilities = {
+export type ReviewCapabilities = {
+  approve: boolean
+  return_for_revision: boolean
+  reject: boolean
+}
+
+export type MeetingRequestActionCapabilities = ReviewCapabilities & {
+  directorate_reviews?: (ReviewCapabilities & { unit_id: number; start_review: boolean })[]
   bilateral_scheduling?: BilateralSchedulingCapabilities
   edit: boolean
   resubmit: boolean
   submit: boolean
-  approve: boolean
   approve_with_delegation: boolean
-  return_for_revision: boolean
-  reject: boolean
   start_scheduling: boolean
   open_scheduling: boolean
   finalize: boolean
