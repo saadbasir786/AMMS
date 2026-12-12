@@ -43,6 +43,10 @@ return Application::configure(basePath: dirname(__DIR__))
             $message = $e->getMessage() ?: 'خطای غیرمنتظره در سیستم رخ داد.';
             $code = is_string($message) && preg_match('/^[A-Z0-9_]+$/', $message) ? $message : ($e instanceof AuthorizationException || $status === 403 ? 'FORBIDDEN' : ($status === 401 ? 'UNAUTHORIZED' : ($status === 422 ? 'VALIDATION_ERROR' : 'SERVER_ERROR')));
             $domainMessages = [
+                'SCHEDULE_PROPOSAL_CHANGED' => 'پیشنهاد زمان‌بندی تغییر کرده یا پذیرفته شده است. وضعیت را تازه و آخرین پیشنهاد را بررسی کنید.',
+                'SCHEDULE_NOT_ACCEPTABLE' => 'این پیشنهاد دیگر قابل پذیرش نیست. وضعیت را تازه کنید.',
+                'INVALID_SCHEDULE_TIME' => 'زمان آغاز باید در آینده و زمان پایان پس از آغاز جلسه باشد.',
+                'INTERNAL_VENUE_UNAVAILABLE' => 'محل انتخاب‌شده در دسترس نیست. محل دیگری انتخاب کنید.',
                 'PARTICIPANT_LIST_CHANGED' => 'فهرست اشتراک‌کنندگان این ریاست تغییر کرده است. وضعیت را تازه کنید و فهرست را دوباره بررسی کنید.',
                 'PARTICIPANTS_ALREADY_CONFIRMED' => 'فهرست این ریاست قبلاً تأیید شده و قابل تغییر نیست.',
                 'PARTICIPANT_ALREADY_NOMINATED' => 'یکی از کارمندان قبلاً از سوی ریاست دیگر معرفی شده است.',

@@ -27,6 +27,15 @@ class ProposeMeetingSchedule
             abort_unless(in_array($unit->id, [$requester->id, $target->id], true), 403, 'FORBIDDEN');
             abort_unless($this->canCoordinateUnit($actor, $unit->id), 403, 'FORBIDDEN');
             abort_unless($unit->status === 'ACTIVE', 422, 'INVALID_TARGET_DIRECTORATE');
+            // Older clients omit this field. An explicit null means no proposal has been sent yet.
+            if (array_key_exists('expected_proposal_id', $data)) {
+                $latest = $locked->scheduleProposals->sortByDesc('id')->first();
+                $expected = $data['expected_proposal_id'];
+                $current = $expected === null
+                    ? $latest === null
+                    : $latest && $latest->id === (int) $expected && in_array($latest->status, ['PROPOSED', 'COUNTER_PROPOSED'], true);
+                abort_unless($current, 409, 'SCHEDULE_PROPOSAL_CHANGED');
+            }
             abort_unless(isset($data['meeting_date'], $data['start_time'], $data['end_time']), 422, 'INVALID_SCHEDULE_PROPOSAL');
             $schedule = app(\App\Support\ScheduleVersionService::class)->normalize($data, $locked);
 

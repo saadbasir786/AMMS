@@ -12,6 +12,7 @@ class InterDirectorateScheduleProposalRequest extends FormRequest
     {
         return [
             'proposed_by_unit_id' => ['required', 'integer', 'exists:organizational_units,id'],
+            'expected_proposal_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'meeting_date' => ['required', 'date'], 'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
             'location' => ['nullable', 'string', 'max:255'],
