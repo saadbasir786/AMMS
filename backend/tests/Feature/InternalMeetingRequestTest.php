@@ -7,6 +7,7 @@ use App\Models\Meeting;
 use App\Models\MeetingRequest;
 use App\Models\OrganizationalUnit;
 use App\Models\User;
+use App\Support\PositionType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -41,9 +42,9 @@ class InternalMeetingRequestTest extends TestCase
 
         $this->actingAs($exec, 'sanctum')->postJson('/api/meeting-requests', ['requesting_unit_id'=>$tech->id,'subject'=>'جلسه بررسی پلان توسعه سیستم‌ها','purpose'=>'COORDINATION','priority'=>'NORMAL','participant_ids'=>$employees])->assertCreated();
         $request = MeetingRequest::latest('id')->firstOrFail();
-        $this->actingAs($exec, 'sanctum')->getJson("/api/meeting-requests/{$request->id}")
-            ->assertOk()
-            ->assertJsonPath('data.participants.0.employee.position.title', 'رئیس ریاست');
+        $details = $this->actingAs($exec, 'sanctum')->getJson("/api/meeting-requests/{$request->id}")->assertOk();
+        $directorParticipant = collect($details->json('data.participants'))->firstWhere('employee.id', $director->employee_id);
+        $this->assertSame('رئیس تکنالوژی معلوماتی', data_get($directorParticipant, 'employee.position.title'));
         $this->actingAs($exec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/submit")->assertOk()->assertJsonPath('data.status','PENDING_INTERNAL_APPROVAL');
         $this->actingAs($director, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/approve")->assertOk()->assertJsonPath('data.status','APPROVED');
 
@@ -193,7 +194,7 @@ class InternalMeetingRequestTest extends TestCase
 
         $this->assertSame($financeExecUnit->id, $financeExec->organizational_unit_id);
         $this->assertSame($financeExecUnit->id, $financeExec->position->organizational_unit_id);
-        $this->assertSame('EXECUTIVE_MANAGEMENT', $financeExec->position->position_type);
+        $this->assertSame(PositionType::GENERAL_MANAGER, $financeExec->position->position_type);
     }
 
     public function test_login_contract_and_disabled_account_rejection(): void
