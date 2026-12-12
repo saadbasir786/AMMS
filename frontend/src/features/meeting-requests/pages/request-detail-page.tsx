@@ -177,6 +177,7 @@ export function RequestDetailPage({
         priorityLabels={priorityLabels}
         onAction={handleAction}
         canResubmit={capabilities?.resubmit === true}
+        canManageParticipants={Object.values(capabilities?.bilateral_scheduling?.sides || {}).some((side) => side.nominate || side.confirm)}
         onEdit={capabilities?.edit
           ? () => navigate(`/meeting-requests/${request.id}/edit`)
           : undefined}

@@ -35,6 +35,7 @@ type ScheduleProposalsCardProps = {
   proposals: ScheduleProposal[]
   canPropose: boolean
   canAccept: boolean
+  canAcceptFromUnit?: (proposerId?: number) => boolean
   userUnitId?: number
   units?: Array<{ id: number; name: string; organizational_unit_id?: number }>
   venues?: Array<{ id: number; name: string; location_details?: string | null }>
@@ -56,6 +57,7 @@ export function ScheduleProposalsCard({
   proposals,
   canPropose,
   canAccept,
+  canAcceptFromUnit,
   userUnitId,
   units = [],
   busy,
@@ -297,7 +299,7 @@ export function ScheduleProposalsCard({
                   </div>
 
                   {/* Actions */}
-                  {canAccept && !isAccepted && !isSuperseded && (
+                  {canAccept && !isAccepted && !isSuperseded && (!canAcceptFromUnit || canAcceptFromUnit(p.proposed_by_unit_id)) && (
                     <div className="flex items-center gap-2 self-end sm:self-center">
                       <Button
                         size="sm"

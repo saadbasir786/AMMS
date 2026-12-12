@@ -52,6 +52,9 @@ export const statusLabels: Record<string, string> = {
 }
 
 export const meetingActionLabels: Record<string, string> = {
+  PARTICIPANT_NOMINATED: 'اشتراک‌کننده معرفی شد',
+  REQUESTER_PARTICIPANTS_CONFIRMED: 'ریاست درخواست‌کننده فهرست اشتراک‌کنندگان خود را تأیید کرد',
+  TARGET_PARTICIPANTS_CONFIRMED: 'ریاست مقصد فهرست اشتراک‌کنندگان خود را تأیید کرد',
   REQUESTER_RETURNED: 'رئیس ریاست درخواست‌کننده درخواست را برای اصلاح برگشت داد',
   REQUESTER_RESUBMITTED: 'درخواست اصلاح‌شده دوباره برای تأیید ریاست درخواست‌کننده ارسال شد',
   TARGET_RETURNED: 'ریاست مقصد درخواست را برای وضاحت برگشت داد',

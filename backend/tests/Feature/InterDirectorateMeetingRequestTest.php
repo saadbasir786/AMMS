@@ -102,6 +102,14 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $this->actingAs($financeExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-review")->assertOk()->assertJsonPath('data.status', 'UNDER_TARGET_REVIEW');
         $this->actingAs($techDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-approve")->assertStatus(403);
         $this->actingAs($financeDirector, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-approve")->assertOk()->assertJsonPath('data.status', 'BILATERAL_APPROVED');
+        $uri = "/api/meeting-requests/{$request->id}";
+        $caps = "{$uri}/action-capabilities";
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.bilateral_scheduling.sides.TARGET.nominate', false);
+        $this->actingAs($techExec, 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonPath('data.bilateral_scheduling.sides.REQUESTER.nominate', true)
+            ->assertJsonPath('data.bilateral_scheduling.sides.REQUESTER.confirm', false)
+            ->assertJsonPath('data.bilateral_scheduling.sides.TARGET.nominate', false);
+        $this->postJson("{$uri}/requester-participants/confirm")->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANTS_REQUIRED');
 
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/start-inter-directorate-scheduling")->assertOk()->assertJsonPath('data.status', 'SCHEDULING');
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/schedule-proposals", [
@@ -117,7 +125,19 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/participant-nominations", ['nominated_by_unit_id' => $tech->id, 'employee_id' => $techEmployee->id])->assertOk();
         $this->actingAs($financeExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/participant-nominations", ['nominated_by_unit_id' => $finance->id, 'employee_id' => $financeEmployee->id])->assertOk();
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/requester-participants/confirm")->assertOk();
+        $this->getJson($caps)->assertOk()
+            ->assertJsonPath('data.bilateral_scheduling.sides.REQUESTER.nominate', false)
+            ->assertJsonPath('data.bilateral_scheduling.confirm_schedule', false);
+        $this->postJson("{$uri}/confirm-inter-directorate-schedule")->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANTS_NOT_CONFIRMED');
+        $this->postJson("{$uri}/target-participants/confirm")->assertForbidden();
+        $this->postJson("{$uri}/participant-nominations", ['nominated_by_unit_id' => $tech->id, 'employee_id' => $techEmployee->id])
+            ->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANTS_ALREADY_CONFIRMED');
+        $this->actingAs($financeExec, 'sanctum')->getJson($caps)->assertOk()
+            ->assertJsonPath('data.bilateral_scheduling.sides.TARGET.confirm', true)
+            ->assertJsonPath('data.bilateral_scheduling.sides.REQUESTER.confirm', false);
         $this->actingAs($financeExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/target-participants/confirm")->assertOk();
+        $this->getJson($caps)->assertOk()->assertJsonPath('data.bilateral_scheduling.confirm_schedule', false);
+        $this->actingAs($techExec, 'sanctum')->getJson($caps)->assertOk()->assertJsonPath('data.bilateral_scheduling.confirm_schedule', true);
         $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/confirm-inter-directorate-schedule")->assertOk()->assertJsonPath('data.status', 'SCHEDULE_CONFIRMED');
 
         $final = $this->actingAs($techExec, 'sanctum')->postJson("/api/meeting-requests/{$request->id}/finalize-inter-directorate", [
@@ -189,6 +209,21 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $hr = \App\Models\OrganizationalUnit::create(['organization_id' => $tech->organization_id, 'parent_id' => null, 'name' => 'ریاست امور حقوقی و تقنین', 'code' => 'HR-NEG', 'unit_type' => 'DIRECTORATE', 'status' => 'ACTIVE']);
         $hrEmployee = \App\Models\Employee::create(['employee_number' => 'EMP-HR-NEG-001', 'first_name' => 'حسن', 'last_name' => 'احمدی', 'father_name' => 'کریم', 'organizational_unit_id' => $hr->id, 'status' => 'ACTIVE']);
         $this->actingAs($techExec, 'sanctum')->postJson('/api/meeting-requests/inter-directorate', ['requesting_unit_id' => $tech->id, 'target_unit_id' => $finance->id, 'subject' => 'ریاست سوم', 'purpose' => 'COORDINATION', 'priority' => 'NORMAL', 'participant_ids' => [$hrEmployee->id]])->assertStatus(422)->assertJsonPath('code', 'THIRD_DIRECTORATE_REQUIRES_MULTI_DIRECTORATE_REQUEST');
+
+        // Even if the units later share a hierarchy, a confirmed nomination still belongs to its original side.
+        $uri = "/api/meeting-requests/{$request->id}";
+        $this->actingAs($financeExec, 'sanctum')->postJson("{$uri}/participant-nominations", [
+            'nominated_by_unit_id' => $finance->id, 'employee_id' => $financeEmployee->id,
+        ])->assertOk();
+        $this->postJson("{$uri}/target-participants/confirm")->assertOk();
+        $finance->update(['parent_id' => $tech->id]);
+        $this->actingAs($techExec, 'sanctum')->postJson("{$uri}/participant-nominations", [
+            'nominated_by_unit_id' => $tech->id, 'employee_id' => $financeEmployee->id,
+        ])->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANT_ALREADY_NOMINATED');
+        $this->assertDatabaseHas('meeting_request_participant_nominations', [
+            'meeting_request_id' => $request->id, 'employee_id' => $financeEmployee->id,
+            'nominated_by_unit_id' => $finance->id, 'nomination_status' => 'CONFIRMED',
+        ]);
     }
 
     public function test_same_directorate_and_target_scope_are_rejected(): void

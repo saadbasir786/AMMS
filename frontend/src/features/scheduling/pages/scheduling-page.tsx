@@ -9,6 +9,8 @@ import { api, apiData } from '@/lib/api-client'
 import { fetchAllPages } from '@/lib/fetch-all-pages'
 import { SchedulingStageBar } from '../components/scheduling-stage-bar'
 import { ScheduleFormCard } from '../components/schedule-form-card'
+import { BilateralParticipantsCard } from '../components/bilateral-participants-card'
+import { fetchMeetingRequestActionCapabilities, type BilateralSchedulingCapabilities, type BilateralSide } from '@/features/meeting-requests/lib/request-capabilities'
 import { ScheduleReviewCard } from '../components/schedule-review-card'
 import { RequestReferenceCard } from '../components/request-reference-card'
 import { ScheduleProposalsCard } from '../components/schedule-proposals-card'
@@ -24,6 +26,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
   const navigate = useNavigate()
 
   const [request, setRequest] = useState<any>(null)
+  const [bilateral, setBilateral] = useState<BilateralSchedulingCapabilities>()
   const [employees, setEmployees] = useState<EmployeeItem[]>([])
   const [units, setUnits] = useState<OrganizationalUnit[]>([])
   const [venues, setVenues] = useState<Array<{ id: number; name: string; location_details?: string | null }>>([])
@@ -63,10 +66,14 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
       }
 
       const reqData = apiData(reqRes)
+      const permissions = reqData.flow_type === 'INTER_DIRECTORATE'
+        ? (await fetchMeetingRequestActionCapabilities(reqData.id)).bilateral_scheduling
+        : undefined
       const empData = empRes
       const unitData = apiData(unitRes) || []
 
       setRequest(reqData)
+      setBilateral(permissions)
       setEmployees(empData)
       setUnits(unitData)
       setVenues(venueData)
@@ -140,6 +147,8 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
         agenda_items: prev.agenda_items?.length ? prev.agenda_items : [{ title: '', description: '' }],
       }))
     } catch (err: any) {
+      setRequest(null)
+      setBilateral(undefined)
       setError(
         err?.response?.data?.message ||
           'بارگذاری اطلاعات زمان‌بندی با خطا مواجه شد. لطفاً مجدداً تلاش کنید.'
@@ -213,9 +222,32 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
   }, [id, form.meeting_date, form.start_time, endTime, form.chairperson_employee_id, form.participant_ids, form.location, form.venue_type, form.venue_id])
 
   // Final participants list for review
-  const finalParticipants = useMemo(() => {
-    return (request?.participants || []).filter((p: any) => p.participant_type === 'FINAL')
-  }, [request?.participants])
+  const isBilateral = request?.flow_type === 'INTER_DIRECTORATE'
+  const finalParticipants = isBilateral
+    ? (request.nominations || []).filter((n: any) => n.participant_stage === 'FINAL' && n.nomination_status === 'CONFIRMED')
+    : (request?.participants || []).filter((p: any) => p.participant_type === 'FINAL')
+
+  const runBilateralAction = async (endpoint: string, data?: Record<string, number>) => {
+    if (!id || busy) return false
+    setBusy(true)
+    setError(null)
+    try {
+      const updated = apiData(await api.post(`/meeting-requests/${id}/${endpoint}`, data))
+      setRequest(updated)
+      setBilateral(undefined)
+      try {
+        setBilateral((await fetchMeetingRequestActionCapabilities(id)).bilateral_scheduling)
+      } catch {
+        setError('اقدام ثبت شد. برای دیدن اقدامات بعدی، وضعیت درخواست را تازه کنید.')
+      }
+      return true
+    } catch (err: any) {
+      setError(err?.response?.data?.message || 'ثبت این اقدام انجام نشد. وضعیت درخواست را تازه کنید.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
 
   // Schedule Proposals Handlers
   const handleProposeSchedule = async (data: any) => {
@@ -260,12 +292,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
     setBusy(true)
     setError(null)
     try {
-      let endpoint = `/meeting-requests/${id}/confirm-schedule`
-      if (request?.flow_type === 'INTER_DIRECTORATE') {
-        endpoint = `/meeting-requests/${id}/confirm-inter-directorate-schedule`
-      }
-
-      await api.post(endpoint, {
+      await api.post(`/meeting-requests/${id}/confirm-schedule`, {
         meeting_date: form.meeting_date,
         start_time: form.start_time,
         duration_minutes: Number(form.duration_minutes),
@@ -335,7 +362,13 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
     id: u.organizational_unit_id || u.unit?.id,
     name: u.unit?.name || 'ریاست',
     organizational_unit_id: u.organizational_unit_id,
+    role: u.role as BilateralSide,
   })) || []
+  const proposalUnits = isBilateral
+    ? requestUnits.filter((unit: { role: BilateralSide }) => bilateral?.sides[unit.role]?.propose)
+    : requestUnits
+  const bothConfirmed = request?.requester_participants_confirmed_at && request?.target_participants_confirmed_at
+  const proposalAccepted = request?.schedule_proposals?.some((p: any) => p.status === 'ACCEPTED')
 
   return (
     <div className="space-y-6" dir="rtl">
@@ -416,12 +449,14 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
               </Alert>
             )}
             {/* Multi-party Proposals Negotiation */}
-            {hasProposals && !isConfirmed && (
+            {hasProposals && !isConfirmed && (!isBilateral || (bilateral && request.status === 'SCHEDULING')) && (
               <ScheduleProposalsCard
                 proposals={request.schedule_proposals || []}
-                canPropose={['SCHEDULING', 'BILATERAL_APPROVED', 'MULTILATERAL_APPROVED', 'AUTHORITY_SCHEDULING'].includes(request.status)}
+                canPropose={isBilateral ? proposalUnits.length > 0 : ['SCHEDULING', 'BILATERAL_APPROVED', 'MULTILATERAL_APPROVED', 'AUTHORITY_SCHEDULING'].includes(request.status)}
                 canAccept={['SCHEDULING', 'AUTHORITY_SCHEDULING'].includes(request.status)}
-                units={requestUnits}
+                canAcceptFromUnit={isBilateral ? (unitId) => requestUnits.some((u: { id: number; role: BilateralSide }) =>
+                  Number(u.id) !== Number(unitId) && bilateral?.sides[u.role]?.accept) : undefined}
+                units={proposalUnits}
                 venues={venues}
                 busy={busy}
                 onPropose={handleProposeSchedule}
@@ -429,7 +464,27 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
               />
             )}
 
-            {!isConfirmed ? (
+            {isBilateral && ['BILATERAL_APPROVED', 'SCHEDULING'].includes(request.status) && (
+              <>
+                {(['REQUESTER', 'TARGET'] as const).map((side) => (
+                  <BilateralParticipantsCard key={side} request={request} side={side} employees={employees}
+                    permissions={bilateral?.sides[side]} busy={busy} onAction={runBilateralAction} />
+                ))}
+                <div className="space-y-3 rounded-2xl border bg-card p-4">
+                  <p className="text-sm">{!bothConfirmed
+                    ? 'برای تأیید زمان‌بندی، هر دو ریاست باید فهرست اشتراک‌کنندگان خود را تأیید کنند.'
+                    : !proposalAccepted ? 'هر دو فهرست تأیید شده‌اند. زمان پیشنهادی باید به پذیرش ریاست مقابل برسد.'
+                    : 'هر دو فهرست و پیشنهاد زمان پذیرفته شده‌اند. مدیریت اجرائیهٔ ریاست درخواست‌کننده می‌تواند زمان‌بندی را تأیید کند.'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {bilateral?.start && <Button disabled={busy} onClick={() => runBilateralAction('start-inter-directorate-scheduling')}>آغاز مذاکرهٔ زمان‌بندی</Button>}
+                    {bilateral?.confirm_schedule && bothConfirmed && proposalAccepted &&
+                      <Button disabled={busy} onClick={() => runBilateralAction('confirm-inter-directorate-schedule')}>تأیید زمان‌بندی جلسه</Button>}
+                    <Button variant="outline" disabled={busy} onClick={loadData}><RotateCw />تازه‌سازی وضعیت</Button>
+                  </div>
+                </div>
+              </>
+            )}
+            {!isConfirmed && !isBilateral && (
               <>
               {!error && conflictResult?.blocking_conflicts?.length ? <Alert variant="destructive" className="rounded-2xl"><AlertCircle className="size-4" /><AlertDescription className="text-xs">این زمان به دلیل تعارض فردی یا محل داخلی قابل ثبت نیست.</AlertDescription></Alert> : null}
               {conflictResult?.warnings?.length ? <Alert className="rounded-2xl border-amber-300 bg-amber-50 text-amber-900"><AlertDescription className="text-xs">هم‌پوشانی زمانی ریاست مشاهده شد؛ در صورت نبود تعارض فردی یا محل، می‌توانید ادامه دهید.</AlertDescription></Alert> : null}
@@ -444,7 +499,8 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
                 venues={venues}
               />
               </>
-            ) : (
+            )}
+            {isConfirmed && (
               <ScheduleReviewCard
                 request={request}
                 employees={employees}

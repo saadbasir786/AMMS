@@ -26,6 +26,7 @@ export function InterDirectorateRequestDetailView({
   priorityLabels,
   onAction,
   canResubmit,
+  canManageParticipants,
   onEdit,
 }: {
   request: any
@@ -39,6 +40,7 @@ export function InterDirectorateRequestDetailView({
   priorityLabels: Record<string, string>
   onAction: (url: string, body?: any) => Promise<void>
   canResubmit: boolean
+  canManageParticipants: boolean
   onEdit?: () => void
 }) {
   const [reason, setReason] = useState('')
@@ -125,8 +127,11 @@ export function InterDirectorateRequestDetailView({
         <Button variant="destructive" className="w-full" disabled={!!busyAction} onClick={() => setConfirmAction({url:'target-reject',label:'رد توسط مقصد',destructive:true,body:{reason}})}>رد توسط مقصد</Button>
       </>
     }
-    if (request.status === 'BILATERAL_APPROVED' && canRequesterExec) {
-      return <Button className="w-full" disabled={!!busyAction} onClick={() => run('start-inter-directorate-scheduling')}>آغاز مذاکرهٔ زمان‌بندی</Button>
+    if (request.status === 'BILATERAL_APPROVED') {
+      return <>
+        {canRequesterExec && <Button className="w-full" disabled={!!busyAction} onClick={() => run('start-inter-directorate-scheduling')}>آغاز مذاکرهٔ زمان‌بندی</Button>}
+        {canManageParticipants && <Button asChild variant="outline" className="w-full"><a href={`/meeting-requests/${request.id}/scheduling`}>معرفی و تأیید اشتراک‌کنندگان</a></Button>}
+      </>
     }
     if (['SCHEDULING','SCHEDULE_CONFIRMED'].includes(request.status) && (canRequesterExec || canTargetExec)) {
       return <Button asChild className="w-full"><a href={`/meeting-requests/${request.id}/scheduling`}>ورود به فضای زمان‌بندی</a></Button>

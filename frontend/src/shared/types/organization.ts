@@ -8,6 +8,8 @@ export type OrganizationalUnit = {
 }
 
 export type EmployeeItem = {
+  status?: string
+  unit_scope_ids?: number[]
   id: number
   full_name: string
   employee_number?: string
