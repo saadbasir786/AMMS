@@ -26,6 +26,21 @@ trait InterDirectorateWorkflowSupport
         return $request->units->firstWhere('role', $role)?->unit ?? abort(422, 'INVALID_REQUEST_UNITS');
     }
 
+    /** Compare only this side's final nominations while holding the parent request lock. */
+    private function currentParticipantIds(MeetingRequest $locked, int $unitId, ?array $expected): array
+    {
+        $ids = $locked->nominations->where('participant_stage', 'FINAL')
+            ->where('nominated_by_unit_id', $unitId)->pluck('employee_id')->map(fn ($id) => (int) $id)->all();
+        sort($ids);
+        if ($expected !== null) {
+            $expected = array_map('intval', $expected);
+            sort($expected);
+            abort_unless($ids === $expected, 409, 'PARTICIPANT_LIST_CHANGED');
+        }
+
+        return $ids;
+    }
+
     private function assertActiveActor(User $actor): void
     {
         abort_unless($actor->isActive(), 403, 'UNAUTHORIZED');

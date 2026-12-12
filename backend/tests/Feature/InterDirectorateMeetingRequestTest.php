@@ -201,6 +201,73 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $this->getJson("{$uri}/action-capabilities")->assertOk()->assertJsonPath('data.resubmit', false);
     }
 
+    public function test_bilateral_rosters_can_be_revised_and_confirmed_independently(): void
+    {
+        $this->putJson('/api/meeting-requests/1/participant-nominations', [])->assertUnauthorized();
+        $techExec = User::where('email', 'tech.exec@example.test')->firstOrFail();
+        $financeExec = User::where('email', 'finance.exec@example.test')->firstOrFail();
+        $techDirector = User::where('email', 'tech.director@example.test')->firstOrFail();
+        $financeDirector = User::where('email', 'finance.director@example.test')->firstOrFail();
+        $tech = OrganizationalUnit::where('code', 'TECH')->firstOrFail();
+        $finance = OrganizationalUnit::where('code', 'FIN')->firstOrFail();
+        $employees = Employee::pluck('id', 'employee_number');
+        $a = $employees['EMP-TECH-001'];
+        $b = $employees['EMP-TECH-002'];
+        $c = $employees['EMP-TECH-003'];
+        $x = $employees['EMP-FIN-001'];
+        $y = $employees['EMP-FIN-002'];
+        $id = $this->actingAs($techExec, 'sanctum')->postJson('/api/meeting-requests/inter-directorate', [
+            'requesting_unit_id' => $tech->id, 'target_unit_id' => $finance->id,
+            'subject' => 'فهرست هر ریاست', 'purpose' => 'COORDINATION', 'priority' => 'NORMAL',
+            'participant_ids' => [$a, $x],
+        ])->assertCreated()->json('data.id');
+        $uri = "/api/meeting-requests/{$id}";
+        $save = fn ($actor, $unit, $ids, $expected = []) => $this->actingAs($actor, 'sanctum')
+            ->putJson("{$uri}/participant-nominations", [
+                'nominated_by_unit_id' => $unit->id, 'employee_ids' => $ids, 'expected_employee_ids' => $expected,
+            ]);
+        $roster = fn ($unit) => MeetingRequest::findOrFail($id)->nominations()
+            ->where('participant_stage', 'FINAL')->where('nominated_by_unit_id', $unit->id)->pluck('employee_id')->all();
+        $save($techExec, $tech, [$a])->assertUnprocessable()->assertJsonPath('code', 'BILATERAL_APPROVAL_REQUIRED');
+        $this->postJson("{$uri}/submit-inter-directorate")->assertOk();
+        $this->actingAs($techDirector, 'sanctum')->postJson("{$uri}/requester-approve")->assertOk();
+        $this->actingAs($financeExec, 'sanctum')->postJson("{$uri}/target-review")->assertOk();
+        $this->actingAs($financeDirector, 'sanctum')->postJson("{$uri}/target-approve")->assertOk();
+
+        $save($financeDirector, $finance, [$x])->assertForbidden();
+        $save($techExec, $finance, [$x])->assertForbidden();
+        $save($techExec, $tech, [$a, $a])->assertUnprocessable();
+        $save($techExec, $tech, [$a, $b])->assertOk()->assertJsonPath('data.status', 'BILATERAL_APPROVED');
+        $save($financeExec, $finance, [$x, $y])->assertOk();
+        $save($financeExec, $finance, [$y], [$x, $y])->assertOk();
+        Employee::whereKey($c)->update(['status' => 'INACTIVE']);
+        $save($techExec, $tech, [$b, $c], [$a, $b])->assertUnprocessable()->assertJsonPath('code', 'INVALID_PARTICIPANT');
+        Employee::whereKey($c)->update(['status' => 'ACTIVE']);
+        $save($techExec, $tech, [$c, $x], [$a, $b])->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANT_OUTSIDE_ALLOWED_UNITS');
+        $save($techExec, $tech, [$c, 9999999], [$a, $b])->assertUnprocessable();
+        $this->assertEqualsCanonicalizing([$a, $b], $roster($tech));
+        $this->assertSame([$y], $roster($finance));
+
+        $this->postJson("{$uri}/start-inter-directorate-scheduling")->assertOk();
+        $save($techExec, $tech, [$b, $c], [$b, $a])->assertOk();
+        $save($techExec, $tech, [$a], [$a, $b])->assertConflict()->assertJsonPath('code', 'PARTICIPANT_LIST_CHANGED');
+        $this->postJson("{$uri}/requester-participants/confirm", ['expected_employee_ids' => [$a, $b]])->assertConflict();
+        $this->postJson("{$uri}/requester-participants/confirm", ['expected_employee_ids' => [$b, $c]])->assertOk();
+        $save($techExec, $tech, [], [$b, $c])->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANTS_ALREADY_CONFIRMED');
+        $save($financeExec, $finance, [], [$y])->assertOk();
+        $this->postJson("{$uri}/target-participants/confirm", ['expected_employee_ids' => []])->assertUnprocessable();
+        $save($financeExec, $finance, [$x, $y])->assertOk();
+        $this->postJson("{$uri}/target-participants/confirm", ['expected_employee_ids' => [$y]])->assertConflict();
+        $this->postJson("{$uri}/target-participants/confirm", ['expected_employee_ids' => [$x, $y]])->assertOk();
+        $save($financeExec, $finance, [$x], [$x, $y])->assertUnprocessable();
+        $this->assertEqualsCanonicalizing([$b, $c], $roster($tech));
+        $this->assertEqualsCanonicalizing([$x, $y], $roster($finance));
+        $request = MeetingRequest::findOrFail($id);
+        $this->assertSame(4, $request->nominations()->where('nomination_status', 'CONFIRMED')->count());
+        $this->assertEqualsCanonicalizing([$a, $x], $request->nominations()->where('participant_stage', 'PROPOSED')->pluck('employee_id')->all());
+        $this->assertSame(6, $request->actions()->where('action', 'PARTICIPANT_LIST_SAVED')->count());
+    }
+
     public function test_opposite_side_cannot_nominate_requester_participant_and_third_directorate_is_rejected(): void
     {
         $techExec = User::where('email', 'tech.exec@example.test')->firstOrFail();
@@ -234,6 +301,13 @@ class InterDirectorateMeetingRequestTest extends TestCase
         $this->actingAs($techExec, 'sanctum')->postJson("{$uri}/participant-nominations", [
             'nominated_by_unit_id' => $tech->id, 'employee_id' => $financeEmployee->id,
         ])->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANT_ALREADY_NOMINATED');
+        $this->putJson("{$uri}/participant-nominations", [
+            'nominated_by_unit_id' => $tech->id, 'employee_ids' => [$techEmployee->id, $financeEmployee->id],
+            'expected_employee_ids' => [],
+        ])->assertUnprocessable()->assertJsonPath('code', 'PARTICIPANT_ALREADY_NOMINATED');
+        $this->assertDatabaseMissing('meeting_request_participant_nominations', [
+            'meeting_request_id' => $request->id, 'employee_id' => $techEmployee->id, 'participant_stage' => 'FINAL',
+        ]);
         $this->assertDatabaseHas('meeting_request_participant_nominations', [
             'meeting_request_id' => $request->id, 'employee_id' => $financeEmployee->id,
             'nominated_by_unit_id' => $finance->id, 'nomination_status' => 'CONFIRMED',

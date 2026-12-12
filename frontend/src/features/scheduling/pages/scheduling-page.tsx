@@ -229,12 +229,16 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
     ? (request.nominations || []).filter((n: any) => n.participant_stage === 'FINAL' && n.nomination_status === 'CONFIRMED')
     : (request?.participants || []).filter((p: any) => p.participant_type === 'FINAL')
 
-  const runBilateralAction = async (endpoint: string, data?: Record<string, number>) => {
+  const runBilateralAction = async (endpoint: string, data?: Record<string, number | number[]>) => {
     if (!id || busy) return false
     setBusy(true)
     setError(null)
     try {
-      const updated = apiData(await api.post(`/meeting-requests/${id}/${endpoint}`, data))
+      const updated = apiData(await api.request({
+        method: endpoint === 'participant-nominations' ? 'put' : 'post',
+        url: `/meeting-requests/${id}/${endpoint}`,
+        data,
+      }))
       setRequest(updated)
       setBilateral(undefined)
       try {
@@ -482,7 +486,7 @@ export function SchedulingPage({ currentUser }: SchedulingPageProps) {
             {isBilateral && ['BILATERAL_APPROVED', 'SCHEDULING'].includes(request.status) && (
               <>
                 {(['REQUESTER', 'TARGET'] as const).map((side) => (
-                  <BilateralParticipantsCard key={side} request={request} side={side} employees={employees}
+                  <BilateralParticipantsCard key={`${request.id}-${side}`} request={request} side={side} employees={employees}
                     permissions={bilateral?.sides[side]} busy={busy} onAction={runBilateralAction} />
                 ))}
                 <div className="space-y-3 rounded-2xl border bg-card p-4">

@@ -11,9 +11,9 @@ class ConfirmTargetParticipants
 {
     use InterDirectorateWorkflowSupport;
 
-    public function __invoke(User $actor, MeetingRequest $request): MeetingRequest
+    public function __invoke(User $actor, MeetingRequest $request, ?array $expected = null): MeetingRequest
     {
-        return DB::transaction(function () use ($actor, $request): MeetingRequest {
+        return DB::transaction(function () use ($actor, $request, $expected): MeetingRequest {
             $this->assertActiveActor($actor);
             abort_unless($actor->can('meeting-participant.confirm'), 403, 'FORBIDDEN');
             $locked = $this->lockInterDirectorateRequest($request);
@@ -21,7 +21,7 @@ class ConfirmTargetParticipants
             $unit = $this->unitFor($locked, 'TARGET');
             abort_unless($this->canCoordinateUnit($actor, $unit->id), 403, 'FORBIDDEN');
             abort_if($locked->target_participants_confirmed_at, 422, 'PARTICIPANTS_ALREADY_CONFIRMED');
-            abort_unless($locked->nominations()->where('nominated_by_unit_id', $unit->id)->where('participant_stage', 'FINAL')->exists(), 422, 'PARTICIPANTS_REQUIRED');
+            abort_unless($this->currentParticipantIds($locked, $unit->id, $expected), 422, 'PARTICIPANTS_REQUIRED');
             $locked->nominations()->where('nominated_by_unit_id', $unit->id)->where('participant_stage', 'FINAL')->update(['nomination_status' => 'CONFIRMED']);
             $locked->update(['target_participants_confirmed_by' => $actor->id, 'target_participants_confirmed_at' => now()]);
             $this->record($locked, $actor, 'TARGET_PARTICIPANTS_CONFIRMED', $locked->status, $locked->status, null, ['unit_id' => $unit->id]);

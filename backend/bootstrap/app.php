@@ -43,6 +43,11 @@ return Application::configure(basePath: dirname(__DIR__))
             $message = $e->getMessage() ?: 'خطای غیرمنتظره در سیستم رخ داد.';
             $code = is_string($message) && preg_match('/^[A-Z0-9_]+$/', $message) ? $message : ($e instanceof AuthorizationException || $status === 403 ? 'FORBIDDEN' : ($status === 401 ? 'UNAUTHORIZED' : ($status === 422 ? 'VALIDATION_ERROR' : 'SERVER_ERROR')));
             $domainMessages = [
+                'PARTICIPANT_LIST_CHANGED' => 'فهرست اشتراک‌کنندگان این ریاست تغییر کرده است. وضعیت را تازه کنید و فهرست را دوباره بررسی کنید.',
+                'PARTICIPANTS_ALREADY_CONFIRMED' => 'فهرست این ریاست قبلاً تأیید شده و قابل تغییر نیست.',
+                'PARTICIPANT_ALREADY_NOMINATED' => 'یکی از کارمندان قبلاً از سوی ریاست دیگر معرفی شده است.',
+                'PARTICIPANT_OUTSIDE_ALLOWED_UNITS' => 'یکی از کارمندان انتخاب‌شده خارج از محدودهٔ ریاست است.',
+                'INVALID_PARTICIPANT' => 'یکی از اشتراک‌کنندگان انتخاب‌شده فعال یا معتبر نیست.',
                 'PARTICIPANT_CHANGE_APPROVER_CANNOT_FINALIZE' => 'تأییدکننده نمی‌تواند همان پرونده را نهایی کند؛ مدیریت اجرائیهٔ دیگری باید آن را نهایی کند.',
                 'HIGH_AUTHORITY_SCHEDULE_CONFLICT' => 'این زمان با برنامهٔ مقام عالی در تعارض است.',
                 'CHAIRPERSON_SCHEDULE_CONFLICT' => 'این زمان با برنامهٔ رئیس جلسه در تعارض است.',

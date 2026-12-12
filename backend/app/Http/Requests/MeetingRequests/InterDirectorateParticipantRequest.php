@@ -13,6 +13,17 @@ class InterDirectorateParticipantRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['nominated_by_unit_id' => ['required', 'integer', 'exists:organizational_units,id'], 'employee_id' => ['required', 'integer', 'exists:employees,id']];
+        $unit = ['nominated_by_unit_id' => ['required', 'integer', 'exists:organizational_units,id']];
+        if ($this->isMethod('PUT')) {
+            return $unit + [
+                'employee_id' => ['missing'],
+                'employee_ids' => ['present', 'array', 'list'],
+                'employee_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+                'expected_employee_ids' => ['present', 'array', 'list'],
+                'expected_employee_ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+            ];
+        }
+
+        return $unit + ['employee_id' => ['required', 'integer', 'exists:employees,id']];
     }
 }

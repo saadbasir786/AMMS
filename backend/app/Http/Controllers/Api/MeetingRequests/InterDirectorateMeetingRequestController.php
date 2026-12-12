@@ -22,6 +22,7 @@ use App\Actions\MeetingRequests\StartInterDirectorateScheduling;
 use App\Actions\MeetingRequests\StartTargetReview;
 use App\Actions\MeetingRequests\SubmitInterDirectorateRequest;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\MeetingRequests\ConfirmInterDirectorateParticipantsRequest;
 use App\Http\Requests\MeetingRequests\FinalizeInterDirectorateMeetingRequest;
 use App\Http\Requests\MeetingRequests\InterDirectorateParticipantRequest;
 use App\Http\Requests\MeetingRequests\InterDirectorateReasonRequest;
@@ -156,21 +157,22 @@ class InterDirectorateMeetingRequestController extends Controller
     {
         $this->authorize('interDirectorateCoordinate', $meetingRequest);
 
-        return $this->ok($action($request->user(), $meetingRequest, $request->validated()), 'اشتراک‌کننده ثبت شد.');
+        return $this->ok($action($request->user(), $meetingRequest, $request->validated()),
+            $request->isMethod('PUT') ? 'فهرست اشتراک‌کنندگان ذخیره شد.' : 'اشتراک‌کننده ثبت شد.');
     }
 
-    public function confirmRequesterParticipants(Request $request, MeetingRequest $meetingRequest, ConfirmRequesterParticipants $action)
+    public function confirmRequesterParticipants(ConfirmInterDirectorateParticipantsRequest $request, MeetingRequest $meetingRequest, ConfirmRequesterParticipants $action)
     {
         $this->authorize('interDirectorateCoordinate', $meetingRequest);
 
-        return $this->ok($action($request->user(), $meetingRequest), 'اشتراک‌کنندگان ریاست درخواست‌کننده تأیید شدند.');
+        return $this->ok($action($request->user(), $meetingRequest, $request->validated('expected_employee_ids')), 'اشتراک‌کنندگان ریاست درخواست‌کننده تأیید شدند.');
     }
 
-    public function confirmTargetParticipants(Request $request, MeetingRequest $meetingRequest, ConfirmTargetParticipants $action)
+    public function confirmTargetParticipants(ConfirmInterDirectorateParticipantsRequest $request, MeetingRequest $meetingRequest, ConfirmTargetParticipants $action)
     {
         $this->authorize('interDirectorateCoordinate', $meetingRequest);
 
-        return $this->ok($action($request->user(), $meetingRequest), 'اشتراک‌کنندگان ریاست مقصد تأیید شدند.');
+        return $this->ok($action($request->user(), $meetingRequest, $request->validated('expected_employee_ids')), 'اشتراک‌کنندگان ریاست مقصد تأیید شدند.');
     }
 
     public function confirmSchedule(Request $request, MeetingRequest $meetingRequest, ConfirmInterDirectorateSchedule $action)

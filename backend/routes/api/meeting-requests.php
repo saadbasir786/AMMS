@@ -51,6 +51,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/meeting-requests/{meetingRequest}/schedule-proposals', [InterDirectorateMeetingRequestController::class, 'proposeSchedule']);
     Route::post('/meeting-requests/{meetingRequest}/schedule-proposals/{proposal}/accept', [InterDirectorateMeetingRequestController::class, 'acceptSchedule']);
     Route::post('/meeting-requests/{meetingRequest}/participant-nominations', [InterDirectorateMeetingRequestController::class, 'nominate']);
+    Route::put('/meeting-requests/{meetingRequest}/participant-nominations', [InterDirectorateMeetingRequestController::class, 'nominate']);
     Route::post('/meeting-requests/{meetingRequest}/requester-participants/confirm', [InterDirectorateMeetingRequestController::class, 'confirmRequesterParticipants']);
     Route::post('/meeting-requests/{meetingRequest}/target-participants/confirm', [InterDirectorateMeetingRequestController::class, 'confirmTargetParticipants']);
     Route::post('/meeting-requests/{meetingRequest}/confirm-inter-directorate-schedule', [InterDirectorateMeetingRequestController::class, 'confirmSchedule']);
