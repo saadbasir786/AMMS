@@ -45,14 +45,14 @@ export function CreateRequestPage({
         api.get('/organizational-units'),
         fetchAllPages<EmployeeItem>('/employees'),
         api.get('/me').catch(() => ({ data: { data: null } })),
-        mode === 'internal'
-          ? api.get('/meeting-venues', { params: { per_page: 50 } }).catch(() => null)
-          : Promise.resolve(null),
+        ['internal', 'inter-directorate', 'multi-directorate'].includes(mode)
+          ? fetchAllPages<ActiveVenueOption>('/meeting-venues').catch(() => [])
+          : [],
       ])
       setUnits(apiData(resUnits) || [])
       setEmployees(resEmployees)
       setCurrentUser(apiData(resMe) || null)
-      setVenues(apiData(resVenues) || [])
+      setVenues(resVenues)
     } catch (err: any) {
       console.error('Error loading form metadata:', err)
       setFetchError(

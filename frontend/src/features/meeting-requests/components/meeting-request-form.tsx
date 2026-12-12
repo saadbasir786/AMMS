@@ -305,6 +305,30 @@ export function MeetingRequestForm({
               </div>
             )}
 
+            {isMultiDirectorate && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-foreground block">
+                  واحدهای اداری مقصد مشارکت‌کننده <span className="text-destructive">*</span>
+                </label>
+                <MultiSearchableSelect
+                  options={directorates
+                    .filter((u) => Number(u.id) !== Number(form.requesting_unit_id))
+                    .map((u) => ({
+                      value: u.id,
+                      label: u.name,
+                      badge: u.code,
+                      icon: Building2,
+                    }))}
+                  value={form.target_unit_ids || []}
+                  onChange={(ids) => handleFieldChange('target_unit_ids', ids)}
+                  placeholder="انتخاب یا جستجوی واحدهای اداری مقصد..."
+                  searchPlaceholder="جستجوی نام یا کد واحد اداری مقصد..."
+                  emptyMessage="واحد اداری مقصدی با این مشخصات یافت نشد."
+                />
+                <p className="text-[11px] text-muted-foreground">حداقل دو ریاست مقصد را انتخاب کنید.</p>
+              </div>
+            )}
+
             {/* Subject */}
             <div className={cn('space-y-1.5', (!isInterDirectorate && !isMultiDirectorate) && 'sm:col-span-2')}>
               <label className="text-xs font-bold text-foreground block">
@@ -363,33 +387,6 @@ export function MeetingRequestForm({
               </Select>
             </div>
           </div>
-
-          {/* Multi-Directorate Target Picker */}
-          {isMultiDirectorate && (
-            <div className="space-y-2 pt-2 border-t border-border/50">
-              <label className="text-xs font-bold text-foreground block">
-                واحدهای اداری مقصد مشارکت‌کننده <span className="text-destructive">*</span>
-              </label>
-              <span className="text-[11px] text-muted-foreground block">
-                حداقل دو واحد اداری مقصد را جهت هماهنگی و ارسال درخواست جلسه انتخاب نمایید.
-              </span>
-              <MultiSearchableSelect
-                options={directorates
-                  .filter((u) => Number(u.id) !== Number(form.requesting_unit_id))
-                  .map((u) => ({
-                    value: u.id,
-                    label: u.name,
-                    badge: u.code,
-                    icon: Building2,
-                  }))}
-                value={form.target_unit_ids || []}
-                onChange={(ids) => handleFieldChange('target_unit_ids', ids)}
-                placeholder="انتخاب یا جستجوی واحدهای اداری مقصد..."
-                searchPlaceholder="جستجوی نام یا کد واحد اداری مقصد..."
-                emptyMessage="واحد اداری مقصدی با این مشخصات یافت نشد."
-              />
-            </div>
-          )}
 
           {/* High Authority Fields */}
           {isHighAuthority && (
@@ -503,7 +500,7 @@ export function MeetingRequestForm({
             <label className="text-xs font-bold text-foreground block">
               محل پیشنهادی برگزاری
             </label>
-            {mode === 'internal' ? (
+            {!isHighAuthority ? (
               <ProposedLocationField
                 value={form.proposed_location}
                 venues={venues}

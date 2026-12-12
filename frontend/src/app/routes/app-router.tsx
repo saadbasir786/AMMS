@@ -90,7 +90,7 @@ export function AppRouter() {
               <Route path="/dashboard" element={<DashboardRoute />} />
               <Route path="/meeting-requests" element={<RequestsPage statusLabels={statusLabels} priorityLabels={priorityLabels} purposeLabels={purposeLabels} />} />
               {createRequestOptions.map(({ to, mode }) => (
-                <Route key={to} path={to} element={<CreateRequestPage mode={mode} purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
+                <Route key={to} path={to} element={<CreateRequestPage key={mode} mode={mode} purposeLabels={purposeLabels} priorityLabels={priorityLabels} />} />
               ))}
               {deferredCreateRequestPaths.map((path) => (
                 <Route key={path} path={path} element={<Navigate to="/meeting-requests" replace />} />
